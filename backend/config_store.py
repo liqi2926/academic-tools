@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 CONFIG_PATH = DATA_DIR / "config.json"
 HISTORY_PATH = DATA_DIR / "history.json"
+
+_config_lock = threading.RLock()
+
+DEFAULT_PROVIDER_ID = "default-ollama"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "providerName": "ollama",
@@ -241,7 +248,9 @@ def normalize_base_url(raw_url: str) -> str:
     trimmed = str(raw_url or "").strip().rstrip("/")
     if not trimmed:
         return DEFAULT_CONFIG["baseUrl"]
-    if trimmed.endswith("/v1"):
+    if re.search(r"/v\d+(?:alpha|beta)?$", trimmed, re.IGNORECASE):
+        return trimmed
+    if re.search(r"/openai$", trimmed, re.IGNORECASE):
         return trimmed
     if re.search(r"/api/?$", trimmed, re.IGNORECASE):
         return re.sub(r"/api/?$", "/v1", trimmed, flags=re.IGNORECASE)
@@ -255,68 +264,317 @@ def get_ollama_root_url(base_url: str) -> str:
     return trimmed
 
 
-def load_config() -> dict[str, Any]:
-    ensure_data_dir()
-    if not CONFIG_PATH.exists():
-        return save_config(DEFAULT_CONFIG)
-    try:
-        parsed = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict):
-            return dict(DEFAULT_CONFIG)
-        merged = {**DEFAULT_CONFIG, **parsed}
-        merged["baseUrl"] = normalize_base_url(merged.get("baseUrl") or DEFAULT_CONFIG["baseUrl"])
-        return merged
-    except Exception:
-        return dict(DEFAULT_CONFIG)
-
-
-def save_config(next_cfg: dict[str, Any]) -> dict[str, Any]:
-    ensure_data_dir()
-    current: dict[str, Any] = {}
-    if CONFIG_PATH.exists():
+def _infer_provider_label(base_url: str, provider_name: str = "") -> str:
+    lower_url = str(base_url or "").lower()
+    if "127.0.0.1:11434" in lower_url or "localhost:11434" in lower_url:
+        return "本机 Ollama"
+    if ":11434" in lower_url:
         try:
-            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                current = data
+            host = urlparse(base_url).hostname or ""
+            return f"Ollama ({host})" if host else "局域网 Ollama"
         except Exception:
-            current = {}
+            return "局域网 Ollama"
+    if "deepseek.com" in lower_url:
+        return "DeepSeek"
+    if "siliconflow" in lower_url:
+        return "硅基流动 SiliconFlow"
+    if "dashscope.aliyuncs.com" in lower_url:
+        return "阿里百炼 DashScope"
+    if "open.bigmodel.cn" in lower_url:
+        return "智谱 GLM"
+    if "volces.com" in lower_url:
+        return "火山方舟 Ark"
+    if "openrouter.ai" in lower_url:
+        return "OpenRouter"
+    if "api.openai.com" in lower_url:
+        return "OpenAI"
+    if provider_name and provider_name.strip().lower() not in {"", "ollama", "openai"}:
+        return provider_name.strip()[:60]
+    try:
+        host = urlparse(base_url).hostname or ""
+        if host:
+            return host[:60]
+    except Exception:
+        pass
+    return "默认供应商"
 
-    merged = {**DEFAULT_CONFIG, **current, **(next_cfg or {})}
-    base_url = normalize_base_url(
-        next_cfg.get("baseUrl")
-        if isinstance(next_cfg, dict) and next_cfg.get("baseUrl") is not None
-        else current.get("baseUrl", DEFAULT_CONFIG["baseUrl"])
-    )
-    api_key = str(merged.get("apiKey") or "ollama").strip() or "ollama"
-    model_id = str(merged.get("modelId") or DEFAULT_CONFIG["modelId"]).strip() or DEFAULT_CONFIG["modelId"]
+
+def _infer_provider_slug(name: str, base_url: str) -> str:
+    lower_all = f"{name} {base_url}".lower()
+    for key in ("ollama", "deepseek", "siliconflow", "dashscope", "openai", "openrouter", "bigmodel", "ark", "vllm"):
+        if key in lower_all:
+            return key
+    cleaned = re.sub(r"[^a-z0-9_-]+", "-", name.strip().lower()).strip("-")
+    return cleaned[:40] or "openai-compatible"
+
+
+def _sanitize_provider(
+    raw: dict[str, Any],
+    fallback: dict[str, Any] | None = None,
+    default_id: str | None = None,
+) -> dict[str, Any]:
+    fb = fallback or DEFAULT_CONFIG
+    raw_dict = raw if isinstance(raw, dict) else {}
+
+    raw_base = raw_dict.get("baseUrl") if raw_dict.get("baseUrl") is not None else fb.get("baseUrl", DEFAULT_CONFIG["baseUrl"])
+    base_url = normalize_base_url(str(raw_base or ""))
+
+    model_id = str(
+        raw_dict.get("modelId") if raw_dict.get("modelId") is not None else fb.get("modelId", DEFAULT_CONFIG["modelId"])
+    ).strip() or DEFAULT_CONFIG["modelId"]
+
+    raw_api_key = raw_dict.get("apiKey") if raw_dict.get("apiKey") is not None else fb.get("apiKey", "ollama")
+    api_key = str(raw_api_key or "").strip() or "ollama"
+
+    raw_name = raw_dict.get("name")
+    if raw_name is None or not str(raw_name).strip():
+        fallback_name = fb.get("name") if isinstance(fb, dict) else None
+        name = str(fallback_name or "").strip() or _infer_provider_label(base_url, str(raw_dict.get("providerName") or fb.get("providerName") or ""))
+    else:
+        name = str(raw_name).strip()[:60]
+
+    raw_provider_name = raw_dict.get("providerName")
+    if raw_provider_name is None or not str(raw_provider_name).strip():
+        provider_name = _infer_provider_slug(name, base_url)
+    else:
+        provider_name = str(raw_provider_name).strip()[:60]
+
+    raw_id = str(raw_dict.get("id") or default_id or fb.get("id") or "").strip()
+    if not raw_id or not re.match(r"^[a-zA-Z0-9_-]{2,64}$", raw_id):
+        raw_id = f"prov-{uuid.uuid4().hex[:8]}"
 
     try:
-        context_window = int(merged.get("contextWindow") or DEFAULT_CONFIG["contextWindow"])
+        context_window = int(raw_dict.get("contextWindow") if raw_dict.get("contextWindow") is not None else fb.get("contextWindow", DEFAULT_CONFIG["contextWindow"]))
     except (TypeError, ValueError):
         context_window = DEFAULT_CONFIG["contextWindow"]
 
     try:
-        max_tokens = int(merged.get("maxTokens") or DEFAULT_CONFIG["maxTokens"])
+        max_tokens = int(raw_dict.get("maxTokens") if raw_dict.get("maxTokens") is not None else fb.get("maxTokens", DEFAULT_CONFIG["maxTokens"]))
     except (TypeError, ValueError):
         max_tokens = DEFAULT_CONFIG["maxTokens"]
 
     try:
-        temperature = float(merged.get("temperature"))
+        raw_temp = raw_dict.get("temperature") if raw_dict.get("temperature") is not None else fb.get("temperature", DEFAULT_CONFIG["temperature"])
+        temperature = float(raw_temp)
     except (TypeError, ValueError):
-        temperature = float(current.get("temperature", DEFAULT_CONFIG["temperature"]))
+        temperature = float(DEFAULT_CONFIG["temperature"])
 
-    result = {
-        "providerName": str(merged.get("providerName") or "ollama"),
+    return {
+        "id": raw_id,
+        "name": name,
+        "providerName": provider_name,
         "baseUrl": base_url,
         "modelId": model_id,
         "apiKey": api_key,
-        "apiType": str(merged.get("apiType") or "openai-completions"),
+        "apiType": str(raw_dict.get("apiType") or fb.get("apiType") or "openai-completions"),
         "contextWindow": max(1024, min(2000000, context_window)),
         "maxTokens": max(256, min(131072, max_tokens)),
-        "temperature": max(0.0, min(2.0, temperature)),
+        "temperature": max(0.0, min(2.0, round(temperature, 4))),
     }
-    CONFIG_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    return result
+
+
+def _build_full_config(providers: list[dict[str, Any]], active_provider_id: str | None) -> dict[str, Any]:
+    deduped: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in providers:
+        clean = _sanitize_provider(item)
+        pid = clean["id"]
+        while pid in seen_ids:
+            pid = f"prov-{uuid.uuid4().hex[:8]}"
+            clean["id"] = pid
+        seen_ids.add(pid)
+        deduped.append(clean)
+
+    if not deduped:
+        deduped = [_sanitize_provider({**DEFAULT_CONFIG, "id": DEFAULT_PROVIDER_ID, "name": "本机 Ollama"}, default_id=DEFAULT_PROVIDER_ID)]
+
+    active = next((p for p in deduped if p["id"] == active_provider_id), deduped[0])
+    return {
+        "providerName": active["providerName"],
+        "baseUrl": active["baseUrl"],
+        "modelId": active["modelId"],
+        "apiKey": active["apiKey"],
+        "apiType": active["apiType"],
+        "contextWindow": active["contextWindow"],
+        "maxTokens": active["maxTokens"],
+        "temperature": active["temperature"],
+        "activeProviderId": active["id"],
+        "activeProviderName": active["name"],
+        "providers": deduped,
+    }
+
+
+def _write_config_locked(full_cfg: dict[str, Any]) -> dict[str, Any]:
+    ensure_data_dir()
+    CONFIG_PATH.write_text(json.dumps(full_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return full_cfg
+
+
+def _read_normalized_locked() -> tuple[dict[str, Any], bool]:
+    """Read config.json and normalize/migrate legacy single-provider format.
+
+    Returns (normalized_config, needs_persist).
+    """
+    ensure_data_dir()
+    if not CONFIG_PATH.exists():
+        cfg = _build_full_config([], DEFAULT_PROVIDER_ID)
+        return cfg, True
+    try:
+        parsed = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict):
+            return _build_full_config([], DEFAULT_PROVIDER_ID), True
+    except Exception:
+        return _build_full_config([], DEFAULT_PROVIDER_ID), True
+
+    raw_providers = parsed.get("providers")
+    if isinstance(raw_providers, list) and len(raw_providers) > 0:
+        providers = [_sanitize_provider(p) for p in raw_providers if isinstance(p, dict)]
+        if providers:
+            active_id = str(parsed.get("activeProviderId") or "").strip() or providers[0]["id"]
+            cfg = _build_full_config(providers, active_id)
+            needs_persist = (
+                parsed.get("activeProviderId") != cfg["activeProviderId"]
+                or parsed.get("activeProviderName") != cfg["activeProviderName"]
+                or parsed.get("baseUrl") != cfg["baseUrl"]
+                or parsed.get("modelId") != cfg["modelId"]
+            )
+            return cfg, needs_persist
+
+    # Legacy single-provider config.json -> migrate automatically into providers[0]
+    migrated = _sanitize_provider(parsed, fallback=DEFAULT_CONFIG, default_id=DEFAULT_PROVIDER_ID)
+    cfg = _build_full_config([migrated], migrated["id"])
+    return cfg, True
+
+
+def load_config() -> dict[str, Any]:
+    with _config_lock:
+        cfg, needs_persist = _read_normalized_locked()
+        if needs_persist:
+            _write_config_locked(cfg)
+        return cfg
+
+
+def list_providers() -> dict[str, Any]:
+    cfg = load_config()
+    return {
+        "activeProviderId": cfg["activeProviderId"],
+        "activeProviderName": cfg["activeProviderName"],
+        "providers": cfg["providers"],
+    }
+
+
+def save_config(next_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Save config. Preserves multi-provider list when updating active provider fields."""
+    with _config_lock:
+        current, _ = _read_normalized_locked()
+        payload = next_cfg if isinstance(next_cfg, dict) else {}
+
+        if isinstance(payload.get("providers"), list) and len(payload["providers"]) > 0:
+            providers = [_sanitize_provider(p) for p in payload["providers"] if isinstance(p, dict)]
+            active_id = str(payload.get("activeProviderId") or current.get("activeProviderId") or "").strip()
+            return _write_config_locked(_build_full_config(providers, active_id))
+
+        target_id = str(payload.get("id") or payload.get("activeProviderId") or current["activeProviderId"]).strip()
+        providers = [dict(p) for p in current["providers"]]
+        matched_idx = next((idx for idx, p in enumerate(providers) if p["id"] == target_id), None)
+
+        if matched_idx is not None:
+            providers[matched_idx] = _sanitize_provider(payload, fallback=providers[matched_idx], default_id=providers[matched_idx]["id"])
+            active_id = providers[matched_idx]["id"]
+        else:
+            created = _sanitize_provider(payload, fallback=DEFAULT_CONFIG)
+            providers.append(created)
+            active_id = created["id"]
+
+        return _write_config_locked(_build_full_config(providers, active_id))
+
+
+def create_provider(payload: dict[str, Any], activate: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not isinstance(payload, dict):
+        raise ValueError("供应商配置参数无效。")
+    name = str(payload.get("name") or "").strip()
+    base_url = str(payload.get("baseUrl") or "").strip()
+    model_id = str(payload.get("modelId") or "").strip()
+    if not name:
+        raise ValueError("请填写供应商名称，例如“DeepSeek 官方”或“本地 Ollama”。")
+    if not base_url:
+        raise ValueError("请填写 OpenAI 兼容接口地址。")
+    if not model_id:
+        raise ValueError("请填写模型名称（Model ID）。")
+
+    with _config_lock:
+        current, _ = _read_normalized_locked()
+        providers = [dict(p) for p in current["providers"]]
+        new_id = f"prov-{uuid.uuid4().hex[:8]}"
+        while any(p["id"] == new_id for p in providers):
+            new_id = f"prov-{uuid.uuid4().hex[:8]}"
+
+        created = _sanitize_provider({**payload, "id": new_id, "name": name}, fallback=DEFAULT_CONFIG, default_id=new_id)
+        providers.append(created)
+        next_active = created["id"] if activate else current["activeProviderId"]
+        full_cfg = _write_config_locked(_build_full_config(providers, next_active))
+        saved_item = next(p for p in full_cfg["providers"] if p["id"] == created["id"])
+        return saved_item, full_cfg
+
+
+def update_provider(
+    provider_id: str,
+    payload: dict[str, Any],
+    activate: bool | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not isinstance(payload, dict):
+        raise ValueError("供应商配置参数无效。")
+    if "name" in payload and not str(payload.get("name") or "").strip():
+        raise ValueError("供应商名称不能为空。")
+    if "baseUrl" in payload and not str(payload.get("baseUrl") or "").strip():
+        raise ValueError("服务地址不能为空。")
+    if "modelId" in payload and not str(payload.get("modelId") or "").strip():
+        raise ValueError("模型名称（Model ID）不能为空。")
+
+    with _config_lock:
+        current, _ = _read_normalized_locked()
+        providers = [dict(p) for p in current["providers"]]
+        idx = next((i for i, p in enumerate(providers) if p["id"] == provider_id), None)
+        if idx is None:
+            raise KeyError(f"未找到供应商配置（ID: {provider_id}）。")
+
+        updated = _sanitize_provider(
+            {**payload, "id": provider_id},
+            fallback=providers[idx],
+            default_id=provider_id,
+        )
+        providers[idx] = updated
+        next_active = provider_id if activate is True else current["activeProviderId"]
+        full_cfg = _write_config_locked(_build_full_config(providers, next_active))
+        saved_item = next(p for p in full_cfg["providers"] if p["id"] == provider_id)
+        return saved_item, full_cfg
+
+
+def activate_provider(provider_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    with _config_lock:
+        current, _ = _read_normalized_locked()
+        providers = [dict(p) for p in current["providers"]]
+        target = next((p for p in providers if p["id"] == provider_id), None)
+        if target is None:
+            raise KeyError(f"未找到供应商配置（ID: {provider_id}）。")
+        full_cfg = _write_config_locked(_build_full_config(providers, provider_id))
+        active_item = next(p for p in full_cfg["providers"] if p["id"] == provider_id)
+        return active_item, full_cfg
+
+
+def delete_provider(provider_id: str) -> dict[str, Any]:
+    with _config_lock:
+        current, _ = _read_normalized_locked()
+        providers = [dict(p) for p in current["providers"]]
+        if not any(p["id"] == provider_id for p in providers):
+            raise KeyError(f"未找到供应商配置（ID: {provider_id}）。")
+        if len(providers) <= 1:
+            raise ValueError("至少需要保留一个供应商配置，无法删除最后一个。")
+        remaining = [p for p in providers if p["id"] != provider_id]
+        next_active = current["activeProviderId"]
+        if next_active == provider_id:
+            next_active = remaining[0]["id"]
+        return _write_config_locked(_build_full_config(remaining, next_active))
 
 
 def load_history() -> list[dict[str, Any]]:

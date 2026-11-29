@@ -149,7 +149,7 @@
         </div>
         <div class="row">
           <span>Pi 模型</span>
-          <strong>{{ config.modelId || '未配置' }}</strong>
+          <strong>{{ activeModelLabel }}</strong>
         </div>
         <div class="row">
           <span>生效 Skill</span>
@@ -229,6 +229,12 @@ const regionLabel = computed(() => {
   if (form.regionFocus === "domestic") return "侧重国内";
   if (form.regionFocus === "international") return "侧重国外";
   return "国内外均衡";
+});
+
+const activeModelLabel = computed(() => {
+  const model = props.config?.modelId || "未配置";
+  const pname = props.config?.activeProviderName;
+  return pname ? `${pname} · ${model}` : model;
 });
 
 const qualityLabel = computed(() => {

@@ -46,9 +46,34 @@
 
       <div class="top-actions">
         <div
+          v-if="providersList.length > 1"
           class="connection"
           :class="{ offline: !health.ok }"
           :title="connectionTitle"
+        >
+          <span class="dot"></span>
+          <select
+            class="connection-select"
+            aria-label="快速切换当前 Pi Agent 供应商"
+            :value="config.activeProviderId"
+            :disabled="switchingProvider"
+            @change="onQuickSwitchProvider($event.target.value)"
+          >
+            <option
+              v-for="prov in providersList"
+              :key="prov.id"
+              :value="prov.id"
+            >
+              {{ prov.name }} · {{ prov.modelId }}
+            </option>
+          </select>
+        </div>
+        <div
+          v-else
+          class="connection is-clickable"
+          :class="{ offline: !health.ok }"
+          :title="connectionTitle"
+          @click="navigate('settings')"
         >
           <span class="dot"></span>
           <span class="connection-label">{{ connectionLabel }}</span>
@@ -111,7 +136,11 @@ const config = ref({
   contextWindow: 32768,
   maxTokens: 4096,
   temperature: 0.2,
+  activeProviderId: "",
+  activeProviderName: "",
+  providers: [],
 });
+const switchingProvider = ref(false);
 const health = ref({
   ok: false,
   piInstalled: false,
@@ -122,8 +151,15 @@ const health = ref({
 });
 const skills = ref([]);
 
+const providersList = computed(() =>
+  Array.isArray(config.value.providers) ? config.value.providers : []
+);
+
 const connectionLabel = computed(() => {
   if (!health.value.ok) return "服务连接检查中";
+  if (config.value.activeProviderName) {
+    return `${config.value.activeProviderName} · ${config.value.modelId}`;
+  }
   let host = config.value.baseUrl || "";
   try {
     host = new URL(config.value.baseUrl).host;
@@ -135,7 +171,8 @@ const connectionLabel = computed(() => {
 
 const connectionTitle = computed(() => {
   if (!health.value.ok) return "正在检测 Flask 后端与 Pi Agent 运行状态";
-  return `Flask 后端正常 · Pi CLI ${health.value.piVersion} · 模型 ${config.value.modelId}`;
+  const pname = config.value.activeProviderName || config.value.providerName || "默认";
+  return `Flask 后端正常 · Pi CLI ${health.value.piVersion} · 当前供应商：${pname} (${config.value.modelId})`;
 });
 
 function syncViewFromHash() {
@@ -182,6 +219,21 @@ async function loadSkills() {
 
 function onConfigUpdated(nextCfg) {
   if (nextCfg) config.value = nextCfg;
+}
+
+async function onQuickSwitchProvider(providerId) {
+  if (!providerId || providerId === config.value.activeProviderId) return;
+  switchingProvider.value = true;
+  try {
+    const data = await apiJson(`api/config/providers/${encodeURIComponent(providerId)}/activate`, {
+      method: "POST",
+    });
+    if (data.config) config.value = data.config;
+  } catch (err) {
+    console.error("Failed to switch provider:", err);
+  } finally {
+    switchingProvider.value = false;
+  }
 }
 
 onMounted(() => {

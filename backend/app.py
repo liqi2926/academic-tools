@@ -20,14 +20,19 @@ from flask import Blueprint, Flask, Response, jsonify, request, send_from_direct
 from flask_cors import CORS
 
 from .config_store import (
+    activate_provider,
+    create_provider,
+    delete_provider,
     delete_report_from_history,
     get_ollama_root_url,
+    list_providers,
     load_config,
     load_history,
     normalize_base_url,
     save_config,
     save_introduction_to_report,
     save_report_to_history,
+    update_provider,
 )
 from .document_service import (
     export_document,
@@ -214,7 +219,7 @@ def create_app() -> Flask:
             }
         )
 
-    # ==================== Configuration APIs ====================
+    # ==================== Configuration & Multi-Provider APIs ====================
     @bp.get("/api/config")
     def api_get_config():
         return jsonify({"ok": True, "config": load_config()})
@@ -224,6 +229,62 @@ def create_app() -> Flask:
         try:
             saved = save_config(request.get_json(silent=True) or {})
             return jsonify({"ok": True, "config": saved})
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
+    @bp.get("/api/config/providers")
+    def api_list_providers():
+        return jsonify({"ok": True, **list_providers()})
+
+    @bp.post("/api/config/providers")
+    def api_create_provider():
+        body = request.get_json(silent=True) or {}
+        activate = bool(body.get("activate", True))
+        try:
+            provider, full_cfg = create_provider(body, activate=activate)
+            return jsonify({"ok": True, "provider": provider, "config": full_cfg}), 201
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
+    @bp.put("/api/config/providers/<provider_id>")
+    def api_update_provider(provider_id: str):
+        body = request.get_json(silent=True) or {}
+        activate = body.get("activate")
+        try:
+            provider, full_cfg = update_provider(
+                provider_id,
+                body,
+                activate=bool(activate) if activate is not None else None,
+            )
+            return jsonify({"ok": True, "provider": provider, "config": full_cfg})
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
+    @bp.post("/api/config/providers/<provider_id>/activate")
+    def api_activate_provider(provider_id: str):
+        try:
+            provider, full_cfg = activate_provider(provider_id)
+            return jsonify({"ok": True, "provider": provider, "config": full_cfg})
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
+    @bp.delete("/api/config/providers/<provider_id>")
+    def api_delete_provider(provider_id: str):
+        try:
+            full_cfg = delete_provider(provider_id)
+            return jsonify({"ok": True, "config": full_cfg})
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": str(exc).strip("'")}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
         except Exception as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
 
@@ -239,36 +300,45 @@ def create_app() -> Flask:
         models: list[dict[str, Any]] = []
         errors: list[str] = []
 
-        # 1) Try Ollama native /api/tags
-        try:
-            resp = requests.get(f"{root_url}/api/tags", timeout=5)
-            if resp.ok:
-                data = resp.json()
-                for m in data.get("models") or []:
-                    mid = m.get("name") or m.get("model")
-                    if mid:
-                        size_val = m.get("size")
-                        size_str = f"{size_val / 1e9:.1f} GB" if isinstance(size_val, (int, float)) else None
-                        models.append({"id": mid, "size": size_str, "source": "ollama"})
-            else:
-                errors.append(f"/api/tags HTTP {resp.status_code}")
-        except Exception as exc:
-            errors.append(f"/api/tags: {exc}")
+        def try_ollama_tags() -> None:
+            try:
+                resp = requests.get(f"{root_url}/api/tags", timeout=5)
+                if resp.ok:
+                    data = resp.json()
+                    for m in data.get("models") or []:
+                        mid = m.get("name") or m.get("model")
+                        if mid:
+                            size_val = m.get("size")
+                            size_str = f"{size_val / 1e9:.1f} GB" if isinstance(size_val, (int, float)) else None
+                            models.append({"id": mid, "size": size_str, "source": "ollama"})
+                else:
+                    errors.append(f"/api/tags HTTP {resp.status_code}")
+            except Exception as exc:
+                errors.append(f"/api/tags: {exc}")
 
-        # 2) Fallback OpenAI-compatible /v1/models
-        if not models:
+        def try_openai_models() -> None:
             try:
                 headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-                resp = requests.get(f"{v1_url}/models", headers=headers, timeout=5)
+                resp = requests.get(f"{v1_url}/models", headers=headers, timeout=8)
                 if resp.ok:
                     data = resp.json()
                     for m in data.get("data") or []:
                         if m.get("id"):
                             models.append({"id": m["id"], "source": "openai-v1"})
                 else:
-                    errors.append(f"/v1/models HTTP {resp.status_code}")
+                    errors.append(f"/models HTTP {resp.status_code}")
             except Exception as exc:
-                errors.append(f"/v1/models: {exc}")
+                errors.append(f"/models: {exc}")
+
+        looks_like_ollama = ":11434" in raw_base or api_key.lower() == "ollama"
+        if looks_like_ollama:
+            try_ollama_tags()
+            if not models:
+                try_openai_models()
+        else:
+            try_openai_models()
+            if not models:
+                try_ollama_tags()
 
         if models:
             return jsonify({"ok": True, "models": models, "normalizedBaseUrl": v1_url})
@@ -276,7 +346,7 @@ def create_app() -> Flask:
             jsonify(
                 {
                     "ok": False,
-                    "error": f"无法从 {root_url} 获取模型列表，请确认局域网 Ollama 服务已启动并开启跨机访问 (OLLAMA_HOST=0.0.0.0)。详情：{' | '.join(errors)}",
+                    "error": f"无法从 {v1_url} 获取模型列表，请检查服务地址、网络连通性与 API Key（部分云端接口不开放 /models 时可直接手动输入模型名称）。详情：{' | '.join(errors)}",
                     "normalizedBaseUrl": v1_url,
                 }
             ),
@@ -287,7 +357,11 @@ def create_app() -> Flask:
     def api_test_config():
         body = request.get_json(silent=True) or {}
         cfg = {**load_config(), **body}
-        v1_url = normalize_base_url(cfg.get("baseUrl", ""))
+        raw_base = str(cfg.get("baseUrl") or "").strip()
+        model_id = str(cfg.get("modelId") or "").strip()
+        if not raw_base or not model_id:
+            return jsonify({"ok": False, "error": "请先填写完整的接口地址与模型名称。"}), 400
+        v1_url = normalize_base_url(raw_base)
         started_at = time.time()
         try:
             resp = requests.post(
@@ -297,7 +371,7 @@ def create_app() -> Flask:
                     "Authorization": f"Bearer {cfg.get('apiKey') or 'ollama'}",
                 },
                 json={
-                    "model": cfg.get("modelId"),
+                    "model": model_id,
                     "messages": [{"role": "user", "content": "Reply with OK only."}],
                     "max_tokens": 16,
                     "temperature": 0,
@@ -326,7 +400,7 @@ def create_app() -> Flask:
                     "latencyMs": latency_ms,
                     "reply": reply,
                     "normalizedBaseUrl": v1_url,
-                    "modelId": cfg.get("modelId"),
+                    "modelId": model_id,
                 }
             )
         except Exception as exc:

@@ -197,7 +197,31 @@ code {
   color: #60776a;
   font-size: 12px;
   background: #fbfcfa;
+  max-width: 320px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.connection.is-clickable {
+  cursor: pointer;
+}
+
+.connection.is-clickable:hover {
+  border-color: #bfd4c3;
+  background: #f3f8f2;
+}
+
+.connection-select {
+  border: 0;
+  background: transparent;
+  color: #365242;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
   max-width: 260px;
+  text-overflow: ellipsis;
+  padding-right: 4px;
 }
 
 .connection-label {
@@ -1641,12 +1665,169 @@ button.type-tag.is-active {
 
 .config-btn-row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 16px;
 }
 
-.config-btn-row .primary {
-  flex: 1;
+.config-btn-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Multi-Provider Management */
+.providers-section {
+  padding: 26px 28px;
+}
+
+.providers-layout {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: minmax(270px, 330px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.providers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 620px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.provider-card {
+  width: 100%;
+  text-align: left;
+  background: var(--panel-soft);
+  border: 1px solid #e6eee4;
+  border-radius: 11px;
+  padding: 13px 14px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.provider-card:hover {
+  border-color: #9ec4a9;
+  background: #f2f9f1;
+}
+
+.provider-card.is-editing {
+  border-color: var(--accent);
+  background: #eef7ed;
+  box-shadow: 0 2px 10px #285d4312;
+}
+
+.provider-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.provider-card-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-badge-active {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #ffffff;
+  flex: none;
+}
+
+.provider-badge-idle {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: #edf3ee;
+  color: #6a8072;
+  flex: none;
+}
+
+.provider-card-model {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #365946;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-card-bottom {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.provider-card-host {
+  font-size: 11px;
+  color: #829589;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.provider-activate-btn {
+  padding: 4px 9px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.provider-editor-box {
+  background: var(--panel-soft);
+  border: 1px solid #e4ede3;
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+
+.provider-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.provider-checkbox input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.runtime-section {
+  margin-top: 22px;
+  padding: 24px 28px;
+}
+
+.runtime-grid {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 22px;
+  align-items: start;
 }
 
 .tips-list {
@@ -2080,6 +2261,8 @@ button.type-tag.is-active {
     position: static;
   }
   .config-grid,
+  .providers-layout,
+  .runtime-grid,
   .skills-layout,
   .trans-options-grid,
   .trans-split-grid,

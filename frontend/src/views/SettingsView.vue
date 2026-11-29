@@ -1,199 +1,350 @@
 <template>
   <div>
-    <!-- Settings Hero Header (Reference Style) -->
+    <!-- Settings Hero Header -->
     <section class="intro">
       <div>
-        <div class="eyebrow">AGENT CONFIGURATION <span>/</span> 模型与技能</div>
+        <div class="eyebrow">AGENT CONFIGURATION <span>/</span> 多供应商与技能</div>
         <h1>Pi Agent <span>配置中心</span></h1>
-        <p>配置本地或局域网推理服务连接参数，并统一管理项目专用 Skill。保存后对新启动的任务立即生效。</p>
+        <p>支持保存多个模型供应商配置（本地 Ollama、DeepSeek、硅基流动、阿里百炼、OpenAI 等）并随时一键切换，同时管理项目专用 Skill。</p>
       </div>
       <div style="display: flex; align-items: center; gap: 10px;">
         <button type="button" class="nav-link" @click="$emit('back')">← 返回调研工作台</button>
       </div>
     </section>
 
-    <!-- Upper 2-Column Config Grid (Reference settings.html Layout) -->
-    <div class="config-grid">
-      <section class="panel config-panel">
-        <div class="panel-heading">
-          <div>
-            <span class="section-index">01 / MODEL</span>
-            <h2>模型连接配置</h2>
-          </div>
-          <span class="icon-box">⚙</span>
+    <!-- 01 / Multi-Provider Management -->
+    <section class="panel providers-section">
+      <div class="panel-heading">
+        <div>
+          <span class="section-index">01 / PROVIDERS &amp; MODELS</span>
+          <h2>模型供应商配置管理</h2>
         </div>
-
-        <div class="chip-row" style="margin-top: 16px;">
-          <span style="font-size: 11.5px; color: var(--ink-soft); align-self: center;">快速填充：</span>
-          <button type="button" class="chip" @click="fillPreset('http://127.0.0.1:11434/v1')">
-            本机 Ollama (127.0.0.1:11434)
-          </button>
-          <button type="button" class="chip" @click="fillPreset('http://192.168.1.100:11434/v1')">
-            局域网 Ollama 示例 (192.168.1.100:11434)
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="quiet is-accent" @click="startCreateMode">
+            ＋ 新增供应商
           </button>
         </div>
+      </div>
 
-        <form style="margin-top: 18px;" @submit.prevent="saveConfig">
-          <label class="field-label" for="cfg-base-url">
-            <span>OpenAI 兼容接口地址 <em>*</em></span>
-            <span class="hint">自动补全 /v1</span>
-          </label>
-          <div class="input-with-btn">
-            <input
-              id="cfg-base-url"
-              v-model="form.baseUrl"
-              class="input"
-              type="text"
-              required
-              placeholder="例如：http://192.168.1.100:11434/v1"
-            />
-            <button type="button" class="quiet" :disabled="fetchingModels" @click="fetchModels">
-              {{ fetchingModels ? '拉取中…' : '拉取模型列表' }}
-            </button>
-          </div>
-          <p class="field-help">支持局域网 Ollama、vLLM、LM Studio、DeepSeek 等 OpenAI 兼容端点。</p>
+      <p class="field-help" style="margin-top: 8px;">
+        左侧为已保存的全部供应商配置，点击卡片可编辑参数，点击「启用」或页面右上角下拉菜单即可立即切换当前生效的 Pi Agent 模型。
+      </p>
 
-          <label class="field-label" for="cfg-model-id">
-            <span>模型名称（Model ID）<em>*</em></span>
-            <span class="hint">推荐支持工具调用的模型</span>
-          </label>
-          <input
-            id="cfg-model-id"
-            v-model="form.modelId"
-            class="input"
-            type="text"
-            required
-            placeholder="例如：qwq:32b、qwen3:8b 或 qwen2.5:14b"
-          />
-
-          <div v-if="discoveredModels.length" style="margin-top: 8px;">
-            <span style="font-size: 11px; color: var(--ink-soft);">已发现可用模型（点击选用）：</span>
-            <div class="chip-row">
-              <button
-                v-for="m in discoveredModels"
-                :key="m.id"
-                type="button"
-                class="chip"
-                :class="{ 'is-selected': form.modelId.trim() === m.id }"
-                @click="form.modelId = m.id"
+      <div class="providers-layout">
+        <!-- Left: Saved Provider Profiles -->
+        <div class="providers-list">
+          <div
+            v-for="prov in providers"
+            :key="prov.id"
+            class="provider-card"
+            :class="{ 'is-editing': !creating && selectedId === prov.id }"
+            role="button"
+            tabindex="0"
+            @click="selectProvider(prov)"
+            @keydown.enter.prevent="selectProvider(prov)"
+          >
+            <div class="provider-card-top">
+              <span class="provider-card-name" :title="prov.name">{{ prov.name }}</span>
+              <span
+                v-if="prov.id === activeProviderId"
+                class="provider-badge-active"
               >
-                {{ m.size ? `${m.id} (${m.size})` : m.id }}
+                当前启用
+              </span>
+              <span v-else class="provider-badge-idle">已保存</span>
+            </div>
+
+            <div class="provider-card-model" :title="prov.modelId">
+              {{ prov.modelId }}
+            </div>
+
+            <div class="provider-card-bottom">
+              <span class="provider-card-host" :title="prov.baseUrl">
+                {{ formatHost(prov.baseUrl) }}
+              </span>
+              <button
+                v-if="prov.id !== activeProviderId"
+                type="button"
+                class="quiet is-accent provider-activate-btn"
+                :disabled="activatingId === prov.id"
+                @click.stop="activateProvider(prov)"
+              >
+                {{ activatingId === prov.id ? '切换中…' : '启用' }}
               </button>
             </div>
           </div>
 
-          <label class="field-label" for="cfg-api-key">
-            <span>API Key</span>
-            <span class="hint">选填 · Ollama 留空自动填 ollama</span>
-          </label>
-          <input
-            id="cfg-api-key"
-            v-model="form.apiKey"
-            class="input"
-            type="password"
-            placeholder="局域网 Ollama 填 ollama 即可"
-          />
+          <p v-if="!providers.length" class="field-help">
+            尚未保存供应商配置，点击右上角「＋ 新增供应商」开始添加。
+          </p>
+        </div>
 
-          <div class="three-col-row" style="margin-top: 14px;">
-            <div>
-              <label class="field-label" for="cfg-context"><span>上下文窗口</span></label>
-              <input
-                id="cfg-context"
-                v-model.number="form.contextWindow"
-                class="input"
-                type="number"
-                min="1024"
-                max="2000000"
-                step="1024"
-              />
+        <!-- Right: Provider Editor / Creator -->
+        <div class="provider-editor-box">
+          <div class="skill-editor-head">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h3>{{ creating ? '新增模型供应商' : `编辑供应商：${selectedProvider?.name || ''}` }}</h3>
+              <span
+                v-if="!creating && selectedProvider && selectedProvider.id === activeProviderId"
+                class="provider-badge-active"
+              >
+                当前启用
+              </span>
+              <span v-else-if="creating" class="skill-badge-custom">新建配置</span>
             </div>
-            <div>
-              <label class="field-label" for="cfg-max-tokens"><span>最大输出</span></label>
-              <input
-                id="cfg-max-tokens"
-                v-model.number="form.maxTokens"
-                class="input"
-                type="number"
-                min="256"
-                max="131072"
-                step="256"
-              />
-            </div>
-            <div>
-              <label class="field-label" for="cfg-temp"><span>采样温度</span></label>
-              <input
-                id="cfg-temp"
-                v-model.number="form.temperature"
-                class="input"
-                type="number"
-                min="0"
-                max="2"
-                step="0.1"
-              />
-            </div>
+            <span v-if="!creating && selectedProvider" class="skill-path-chip">
+              ID: {{ selectedProvider.id }}
+            </span>
           </div>
 
-          <div
-            v-if="feedback.text"
-            class="feedback-banner"
-            :class="feedback.type === 'error' ? 'is-error' : 'is-success'"
-            role="status"
-          >
-            {{ feedback.text }}
-          </div>
-
-          <div class="config-btn-row">
-            <button type="button" class="quiet" :disabled="testing" @click="testConfig">
-              {{ testing ? '测试中…' : '测试连接与模型' }}
-            </button>
-            <button type="submit" class="primary" :disabled="saving">
-              <span>{{ saving ? '保存中…' : '保存模型配置' }}</span>
-              <span>↗</span>
+          <div class="chip-row" style="margin-top: 14px;">
+            <span style="font-size: 11.5px; color: var(--ink-soft); align-self: center;">快速填充模板：</span>
+            <button
+              v-for="preset in PROVIDER_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="chip"
+              @click="applyPreset(preset)"
+            >
+              {{ preset.label }}
             </button>
           </div>
-        </form>
-      </section>
 
-      <aside class="panel config-panel">
-        <span class="section-index">02 / RUNTIME &amp; TOOLS</span>
-        <h2 style="font-size: 18px; margin: 6px 0 0;">运行环境与说明</h2>
+          <form style="margin-top: 16px;" @submit.prevent="submitForm">
+            <label class="field-label" for="cfg-provider-name">
+              <span>供应商名称 <em>*</em></span>
+              <span class="hint">便于区分不同平台或机器</span>
+            </label>
+            <input
+              id="cfg-provider-name"
+              v-model="form.name"
+              class="input"
+              type="text"
+              required
+              maxlength="60"
+              placeholder="例如：DeepSeek 官方、实验室 Ollama、阿里百炼"
+            />
 
-        <div class="settings-box" style="margin-top: 18px;">
+            <label class="field-label" for="cfg-base-url">
+              <span>OpenAI 兼容接口地址 <em>*</em></span>
+              <span class="hint">支持自动补全 /v1，保留 /v3、/v4 等版本路径</span>
+            </label>
+            <div class="input-with-btn">
+              <input
+                id="cfg-base-url"
+                v-model="form.baseUrl"
+                class="input"
+                type="text"
+                required
+                placeholder="例如：https://api.deepseek.com/v1 或 http://192.168.1.100:11434"
+              />
+              <button type="button" class="quiet" :disabled="fetchingModels" @click="fetchModels">
+                {{ fetchingModels ? '拉取中…' : '拉取模型列表' }}
+              </button>
+            </div>
+            <p class="field-help">支持 Ollama、vLLM、LM Studio、DeepSeek、硅基流动、阿里百炼、智谱、OpenRouter、OpenAI 等端点。</p>
+
+            <label class="field-label" for="cfg-model-id">
+              <span>模型名称（Model ID）<em>*</em></span>
+              <span class="hint">推荐支持工具调用（Function Calling）的模型</span>
+            </label>
+            <input
+              id="cfg-model-id"
+              v-model="form.modelId"
+              class="input"
+              type="text"
+              required
+              placeholder="例如：deepseek-chat、qwen-plus、qwen3:8b"
+            />
+
+            <div v-if="discoveredModels.length" style="margin-top: 8px;">
+              <span style="font-size: 11px; color: var(--ink-soft);">已发现可用模型（点击选用）：</span>
+              <div class="chip-row">
+                <button
+                  v-for="m in discoveredModels"
+                  :key="m.id"
+                  type="button"
+                  class="chip"
+                  :class="{ 'is-selected': form.modelId.trim() === m.id }"
+                  @click="form.modelId = m.id"
+                >
+                  {{ m.size ? `${m.id} (${m.size})` : m.id }}
+                </button>
+              </div>
+            </div>
+
+            <label class="field-label" for="cfg-api-key">
+              <span>API Key</span>
+              <span class="hint">选填 · 本地 Ollama 留空自动填 ollama</span>
+            </label>
+            <div class="input-with-btn">
+              <input
+                id="cfg-api-key"
+                v-model="form.apiKey"
+                class="input"
+                :type="showApiKey ? 'text' : 'password'"
+                autocomplete="off"
+                placeholder="云端供应商填 sk-...，局域网 Ollama 留空即可"
+              />
+              <button type="button" class="quiet" @click="showApiKey = !showApiKey">
+                {{ showApiKey ? '隐藏' : '显示' }}
+              </button>
+            </div>
+
+            <div class="three-col-row" style="margin-top: 14px;">
+              <div>
+                <label class="field-label" for="cfg-context"><span>上下文窗口</span></label>
+                <input
+                  id="cfg-context"
+                  v-model.number="form.contextWindow"
+                  class="input"
+                  type="number"
+                  min="1024"
+                  max="2000000"
+                  step="1024"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="cfg-max-tokens"><span>最大输出</span></label>
+                <input
+                  id="cfg-max-tokens"
+                  v-model.number="form.maxTokens"
+                  class="input"
+                  type="number"
+                  min="256"
+                  max="131072"
+                  step="256"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="cfg-temp"><span>采样温度</span></label>
+                <input
+                  id="cfg-temp"
+                  v-model.number="form.temperature"
+                  class="input"
+                  type="number"
+                  min="0"
+                  max="2"
+                  step="0.1"
+                />
+              </div>
+            </div>
+
+            <label v-if="creating" class="provider-checkbox">
+              <input v-model="activateOnCreate" type="checkbox" />
+              <span>保存后立即设为当前启用的供应商</span>
+            </label>
+
+            <div
+              v-if="feedback.text"
+              class="feedback-banner"
+              :class="feedback.type === 'error' ? 'is-error' : 'is-success'"
+              role="status"
+            >
+              {{ feedback.text }}
+            </div>
+
+            <div class="config-btn-row">
+              <div class="config-btn-group">
+                <button type="button" class="quiet" :disabled="testing || saving" @click="testConfig">
+                  {{ testing ? '测试中…' : '测试连接与模型' }}
+                </button>
+                <button
+                  v-if="creating"
+                  type="button"
+                  class="quiet"
+                  :disabled="saving"
+                  @click="cancelCreate"
+                >
+                  取消新建
+                </button>
+                <template v-else-if="selectedProvider">
+                  <button
+                    v-if="selectedProvider.id !== activeProviderId"
+                    type="button"
+                    class="quiet is-accent"
+                    :disabled="saving || activatingId === selectedProvider.id"
+                    @click="activateProvider(selectedProvider)"
+                  >
+                    {{ activatingId === selectedProvider.id ? '切换中…' : '设为当前启用' }}
+                  </button>
+                  <button
+                    v-if="providers.length > 1"
+                    type="button"
+                    class="quiet is-danger"
+                    :disabled="saving"
+                    @click="removeProvider(selectedProvider)"
+                  >
+                    删除此供应商
+                  </button>
+                </template>
+              </div>
+
+              <button type="submit" class="primary is-inline" :disabled="saving">
+                <span>
+                  {{ saving ? '保存中…' : (creating ? '保存新供应商' : '保存供应商修改') }}
+                </span>
+                <span>↗</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 / Runtime & Tips -->
+    <section class="panel runtime-section">
+      <div class="panel-heading">
+        <div>
+          <span class="section-index">02 / RUNTIME &amp; TOOLS</span>
+          <h2>运行环境与说明</h2>
+        </div>
+        <span class="icon-box">⚙</span>
+      </div>
+
+      <div class="runtime-grid">
+        <div class="settings-box" style="margin: 0;">
           <div class="row">
-            <span>后端服务</span>
-            <strong>Flask (Python)</strong>
+            <span>当前启用供应商</span>
+            <strong>{{ config.activeProviderName || config.providerName || '未配置' }}</strong>
+          </div>
+          <div class="row">
+            <span>当前生效模型</span>
+            <strong>{{ config.modelId || '未配置' }}</strong>
+          </div>
+          <div class="row">
+            <span>已保存供应商数</span>
+            <strong>{{ providers.length }} 个</strong>
           </div>
           <div class="row">
             <span>Pi Agent CLI</span>
             <strong>{{ health.piInstalled ? `已安装 v${health.piVersion}` : '未检测到' }}</strong>
           </div>
           <div class="row">
-            <span>学术检索源</span>
-            <strong>OpenAlex · arXiv · Crossref</strong>
-          </div>
-          <div class="row">
             <span>项目 Skills</span>
             <strong>{{ skills.length }} 个（含 {{ customSkillCount }} 个自定义）</strong>
           </div>
           <div class="row">
-            <span>配置文件</span>
+            <span>持久化配置文件</span>
             <strong>data/config.json</strong>
           </div>
         </div>
 
-        <p class="field-help">
-          <strong>局域网 Ollama 配置提示：</strong>
-        </p>
-        <ol class="tips-list">
-          <li>在部署 Ollama 的宿主机上设置 <code>OLLAMA_HOST=0.0.0.0:11434</code> 并重启服务。</li>
-          <li>确认宿主机防火墙放行 TCP <code>11434</code> 端口。</li>
-          <li>在左侧填入 <code>http://宿主机IP:11434</code>，点击「拉取模型列表」自动读取已下载模型。</li>
-          <li>点击「测试连接与模型」验证通过后保存即可。</li>
-        </ol>
-      </aside>
-    </div>
+        <div>
+          <p class="field-help" style="margin-top: 0;">
+            <strong>多供应商配置与切换说明：</strong>
+          </p>
+          <ol class="tips-list">
+            <li>可同时保存本地 / 局域网 Ollama 与多家云端 OpenAI 兼容 API（如 DeepSeek、硅基流动、阿里百炼、OpenAI 等）。</li>
+            <li>切换供应商后会立即更新当前生效配置，对新启动的主题调研、论据检索、引言撰写与学术翻译任务立刻生效。</li>
+            <li>当保存了 2 个及以上供应商时，页面右上角状态栏可直接下拉切换，无需反复进入配置页。</li>
+            <li>局域网 Ollama 需在宿主机配置 <code>OLLAMA_HOST=0.0.0.0:11434</code> 并放行 TCP <code>11434</code> 端口。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
 
-    <!-- Lower Full-Width Section: Project-Specific Skill Management -->
+    <!-- 03 / Project-Specific Skill Management -->
     <SkillManagerPanel
       :skills="skills"
       @refresh="$emit('skills-updated')"
@@ -206,6 +357,63 @@ import { computed, reactive, ref, watch } from "vue";
 import { apiJson } from "../api/client";
 import SkillManagerPanel from "../components/SkillManagerPanel.vue";
 
+const PROVIDER_PRESETS = [
+  {
+    label: "本机 Ollama",
+    name: "本机 Ollama",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    modelId: "qwen3:8b",
+    apiKey: "ollama",
+    contextWindow: 32768,
+    maxTokens: 4096,
+  },
+  {
+    label: "局域网 Ollama",
+    name: "局域网 Ollama",
+    baseUrl: "http://192.168.1.100:11434/v1",
+    modelId: "qwen3:8b",
+    apiKey: "ollama",
+    contextWindow: 32768,
+    maxTokens: 4096,
+  },
+  {
+    label: "DeepSeek",
+    name: "DeepSeek",
+    baseUrl: "https://api.deepseek.com/v1",
+    modelId: "deepseek-chat",
+    apiKey: "",
+    contextWindow: 65536,
+    maxTokens: 8192,
+  },
+  {
+    label: "硅基流动",
+    name: "硅基流动 SiliconFlow",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    modelId: "Qwen/Qwen2.5-72B-Instruct",
+    apiKey: "",
+    contextWindow: 65536,
+    maxTokens: 4096,
+  },
+  {
+    label: "阿里百炼",
+    name: "阿里百炼 DashScope",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    modelId: "qwen-plus",
+    apiKey: "",
+    contextWindow: 131072,
+    maxTokens: 8192,
+  },
+  {
+    label: "OpenAI",
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    modelId: "gpt-4o-mini",
+    apiKey: "",
+    contextWindow: 128000,
+    maxTokens: 8192,
+  },
+];
+
 const props = defineProps({
   config: { type: Object, required: true },
   health: { type: Object, required: true },
@@ -214,10 +422,16 @@ const props = defineProps({
 
 const emit = defineEmits(["config-updated", "skills-updated", "back"]);
 
+const creating = ref(false);
+const selectedId = ref("");
+const activateOnCreate = ref(true);
+const showApiKey = ref(false);
+
 const form = reactive({
+  name: "",
   baseUrl: "",
   modelId: "",
-  apiKey: "ollama",
+  apiKey: "",
   contextWindow: 32768,
   maxTokens: 4096,
   temperature: 0.2,
@@ -227,37 +441,160 @@ const discoveredModels = ref([]);
 const fetchingModels = ref(false);
 const testing = ref(false);
 const saving = ref(false);
+const activatingId = ref("");
 const feedback = ref({ text: "", type: "success" });
 
-const customSkillCount = computed(() => (props.skills || []).filter((s) => !s.isCore).length);
+const providers = computed(() => {
+  if (Array.isArray(props.config?.providers) && props.config.providers.length > 0) {
+    return props.config.providers;
+  }
+  if (props.config?.baseUrl) {
+    return [
+      {
+        id: props.config.activeProviderId || "default-ollama",
+        name: props.config.activeProviderName || props.config.providerName || "默认供应商",
+        baseUrl: props.config.baseUrl,
+        modelId: props.config.modelId || "qwen3:8b",
+        apiKey: props.config.apiKey || "ollama",
+        contextWindow: props.config.contextWindow || 32768,
+        maxTokens: props.config.maxTokens || 4096,
+        temperature: props.config.temperature ?? 0.2,
+      },
+    ];
+  }
+  return [];
+});
+
+const activeProviderId = computed(
+  () => props.config?.activeProviderId || providers.value[0]?.id || ""
+);
+
+const selectedProvider = computed(
+  () => providers.value.find((p) => p.id === selectedId.value) || null
+);
+
+const customSkillCount = computed(
+  () => (props.skills || []).filter((s) => !s.isCore).length
+);
+
+function formatHost(url) {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url || "";
+  }
+}
+
+function fillFormFromProvider(prov) {
+  if (!prov) return;
+  form.name = prov.name || "";
+  form.baseUrl = prov.baseUrl || "http://127.0.0.1:11434/v1";
+  form.modelId = prov.modelId || "qwen3:8b";
+  form.apiKey = prov.apiKey || "ollama";
+  form.contextWindow = prov.contextWindow || 32768;
+  form.maxTokens = prov.maxTokens || 4096;
+  form.temperature = prov.temperature ?? 0.2;
+}
+
+function isFormDirtyAgainstSelected() {
+  const cur = selectedProvider.value;
+  if (!cur) return false;
+  return (
+    form.name !== (cur.name || "") ||
+    form.baseUrl !== (cur.baseUrl || "") ||
+    form.modelId !== (cur.modelId || "") ||
+    form.apiKey !== (cur.apiKey || "") ||
+    Number(form.contextWindow) !== Number(cur.contextWindow || 32768) ||
+    Number(form.maxTokens) !== Number(cur.maxTokens || 4096) ||
+    Number(form.temperature) !== Number(cur.temperature ?? 0.2)
+  );
+}
 
 watch(
   () => props.config,
-  (cfg) => {
-    if (!cfg) return;
-    form.baseUrl = cfg.baseUrl || "http://127.0.0.1:11434/v1";
-    form.modelId = cfg.modelId || "qwen3:8b";
-    form.apiKey = cfg.apiKey || "ollama";
-    form.contextWindow = cfg.contextWindow || 32768;
-    form.maxTokens = cfg.maxTokens || 4096;
-    form.temperature = cfg.temperature ?? 0.2;
+  () => {
+    if (creating.value) return;
+    const list = providers.value;
+    if (!list.length) return;
+
+    const currentStillExists = list.find((p) => p.id === selectedId.value);
+    if (!currentStillExists) {
+      const target = list.find((p) => p.id === activeProviderId.value) || list[0];
+      selectedId.value = target.id;
+      fillFormFromProvider(target);
+      return;
+    }
+
+    if (!isFormDirtyAgainstSelected()) {
+      fillFormFromProvider(currentStillExists);
+    }
   },
   { immediate: true, deep: true }
 );
-
-function fillPreset(url) {
-  form.baseUrl = url;
-  if (!form.apiKey) form.apiKey = "ollama";
-}
 
 function setFeedback(type, text) {
   feedback.value = { type, text };
 }
 
+function selectProvider(prov) {
+  creating.value = false;
+  selectedId.value = prov.id;
+  fillFormFromProvider(prov);
+  discoveredModels.value = [];
+  showApiKey.value = false;
+  setFeedback("success", "");
+}
+
+function startCreateMode() {
+  creating.value = true;
+  activateOnCreate.value = true;
+  showApiKey.value = false;
+  discoveredModels.value = [];
+  setFeedback("success", "");
+  form.name = "";
+  form.baseUrl = "";
+  form.modelId = "";
+  form.apiKey = "";
+  form.contextWindow = 65536;
+  form.maxTokens = 8192;
+  form.temperature = 0.2;
+}
+
+function cancelCreate() {
+  creating.value = false;
+  discoveredModels.value = [];
+  showApiKey.value = false;
+  setFeedback("success", "");
+  const target =
+    providers.value.find((p) => p.id === selectedId.value) ||
+    providers.value.find((p) => p.id === activeProviderId.value) ||
+    providers.value[0];
+  if (target) {
+    selectedId.value = target.id;
+    fillFormFromProvider(target);
+  }
+}
+
+function applyPreset(preset) {
+  if (creating.value || !form.name.trim()) {
+    form.name = preset.name;
+  }
+  form.baseUrl = preset.baseUrl;
+  form.modelId = preset.modelId;
+  if (preset.apiKey) {
+    form.apiKey = preset.apiKey;
+  } else if (form.apiKey === "ollama") {
+    form.apiKey = "";
+  }
+  form.contextWindow = preset.contextWindow;
+  form.maxTokens = preset.maxTokens;
+  discoveredModels.value = [];
+}
+
 async function fetchModels() {
   const baseUrl = form.baseUrl.trim();
   if (!baseUrl) {
-    setFeedback("error", "请先输入服务地址，例如 http://192.168.1.100:11434");
+    setFeedback("error", "请先输入服务地址，例如 https://api.deepseek.com/v1 或 http://192.168.1.100:11434");
     return;
   }
   fetchingModels.value = true;
@@ -279,6 +616,10 @@ async function fetchModels() {
 }
 
 async function testConfig() {
+  if (!form.baseUrl.trim() || !form.modelId.trim()) {
+    setFeedback("error", "请先填写接口地址和模型名称后再测试连接。");
+    return;
+  }
   testing.value = true;
   setFeedback("success", "");
   try {
@@ -302,29 +643,103 @@ async function testConfig() {
   }
 }
 
-async function saveConfig() {
-  if (!form.baseUrl.trim() || !form.modelId.trim()) {
-    setFeedback("error", "请填写服务地址和模型名称。");
+async function submitForm() {
+  const name = form.name.trim();
+  const baseUrl = form.baseUrl.trim();
+  const modelId = form.modelId.trim();
+  if (!name || !baseUrl || !modelId) {
+    setFeedback("error", "请完整填写供应商名称、接口地址和模型名称。");
     return;
   }
+
+  saving.value = true;
+  setFeedback("success", "");
+  const payload = {
+    name,
+    baseUrl,
+    modelId,
+    apiKey: form.apiKey.trim() || "ollama",
+    contextWindow: Number(form.contextWindow) || 32768,
+    maxTokens: Number(form.maxTokens) || 4096,
+    temperature: Number(form.temperature),
+  };
+
+  try {
+    if (creating.value) {
+      const data = await apiJson("api/config/providers", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, activate: activateOnCreate.value }),
+      });
+      creating.value = false;
+      selectedId.value = data.provider.id;
+      fillFormFromProvider(data.provider);
+      emit("config-updated", data.config);
+      setFeedback(
+        "success",
+        activateOnCreate.value
+          ? `已新增供应商「${data.provider.name}」并设为当前启用（${data.provider.modelId}）。`
+          : `已保存新供应商「${data.provider.name}」（${data.provider.modelId}）。`
+      );
+    } else if (selectedProvider.value) {
+      const targetId = selectedProvider.value.id;
+      const data = await apiJson(`api/config/providers/${encodeURIComponent(targetId)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      fillFormFromProvider(data.provider);
+      emit("config-updated", data.config);
+      setFeedback(
+        "success",
+        `已更新供应商「${data.provider.name}」（${data.provider.modelId}）。`
+      );
+    }
+  } catch (err) {
+    setFeedback("error", err.message || "保存供应商配置失败");
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function activateProvider(prov) {
+  if (!prov || prov.id === activeProviderId.value) return;
+  activatingId.value = prov.id;
+  setFeedback("success", "");
+  try {
+    const data = await apiJson(`api/config/providers/${encodeURIComponent(prov.id)}/activate`, {
+      method: "POST",
+    });
+    emit("config-updated", data.config);
+    setFeedback(
+      "success",
+      `已切换至供应商「${data.provider.name}」(${data.provider.modelId})，新任务将立即使用该配置。`
+    );
+  } catch (err) {
+    setFeedback("error", err.message || "切换供应商失败");
+  } finally {
+    activatingId.value = "";
+  }
+}
+
+async function removeProvider(prov) {
+  if (!prov || providers.value.length <= 1) return;
+  if (!window.confirm(`确定要删除供应商「${prov.name}」(${prov.modelId}) 吗？`)) return;
+
   saving.value = true;
   setFeedback("success", "");
   try {
-    const data = await apiJson("api/config", {
-      method: "POST",
-      body: JSON.stringify({
-        baseUrl: form.baseUrl.trim(),
-        modelId: form.modelId.trim(),
-        apiKey: form.apiKey.trim() || "ollama",
-        contextWindow: Number(form.contextWindow) || 32768,
-        maxTokens: Number(form.maxTokens) || 4096,
-        temperature: Number(form.temperature),
-      }),
+    const data = await apiJson(`api/config/providers/${encodeURIComponent(prov.id)}`, {
+      method: "DELETE",
     });
+    const nextList = data.config?.providers || [];
+    const nextTarget =
+      nextList.find((p) => p.id === data.config?.activeProviderId) || nextList[0];
+    selectedId.value = nextTarget ? nextTarget.id : "";
+    if (nextTarget) fillFormFromProvider(nextTarget);
+    discoveredModels.value = [];
     emit("config-updated", data.config);
-    setFeedback("success", `配置已保存！Pi Agent 当前将使用 ${data.config.modelId} (${data.config.baseUrl})。`);
+    setFeedback("success", `已删除供应商「${prov.name}」。`);
   } catch (err) {
-    setFeedback("error", err.message || "保存配置失败");
+    setFeedback("error", err.message || "删除供应商失败");
   } finally {
     saving.value = false;
   }
