@@ -25,6 +25,7 @@ from .config_store import (
     delete_provider,
     delete_report_from_history,
     get_ollama_root_url,
+    is_provider_configured,
     list_providers,
     load_config,
     load_history,
@@ -529,6 +530,8 @@ def create_app() -> Flask:
             "extraSkills": body.get("extraSkills") or [],
         }
         config = load_config()
+        if not is_provider_configured(config):
+            return jsonify({"ok": False, "error": "尚未配置模型供应商，请先前往「Pi Agent 配置」新增并启用一个供应商。"}), 400
 
         def worker(emit: Callable[[dict[str, Any]], None], cancel_event: threading.Event) -> None:
             try:
@@ -556,6 +559,8 @@ def create_app() -> Flask:
         citation_style = str(body.get("citationStyle") or "numeric")
         my_study_idea = str(body.get("myStudyIdea") or "").strip()
         config = load_config()
+        if not is_provider_configured(config):
+            return jsonify({"ok": False, "error": "尚未配置模型供应商，请先前往「Pi Agent 配置」新增并启用一个供应商。"}), 400
 
         def worker(emit: Callable[[dict[str, Any]], None], cancel_event: threading.Event) -> None:
             intro = run_introduction_generator(
@@ -583,6 +588,8 @@ def create_app() -> Flask:
             return jsonify({"ok": False, "error": "请输入需要查找证据的论点或段落"}), 400
         citation_style = str(body.get("citationStyle") or "author-year")
         config = load_config()
+        if not is_provider_configured(config):
+            return jsonify({"ok": False, "error": "尚未配置模型供应商，请先前往「Pi Agent 配置」新增并启用一个供应商。"}), 400
 
         def worker(emit: Callable[[dict[str, Any]], None], cancel_event: threading.Event) -> None:
             text = run_evidence_finder(
@@ -669,6 +676,8 @@ def create_app() -> Flask:
 
         guidance = str(body.get("guidance") or "")[:1000]
         config = load_config()
+        if not is_provider_configured(config):
+            return jsonify({"ok": False, "error": "尚未配置模型供应商，请先前往「Pi Agent 配置」新增并启用一个供应商。"}), 400
 
         def worker(emit: Callable[[dict[str, Any]], None], cancel_event: threading.Event) -> None:
             session["cancelEvent"] = cancel_event
@@ -882,6 +891,8 @@ def create_app() -> Flask:
         instructions = str(body.get("instructions") or "")[:1000]
         batch_size = max(1, min(8, int(body.get("batchSize") or 5)))
         config = load_config()
+        if not is_provider_configured(config):
+            return jsonify({"ok": False, "error": "尚未配置模型供应商，请先前往「Pi Agent 配置」新增并启用一个供应商。"}), 400
         para_map = {p["id"]: p["text"] for p in session["paragraphs"]}
 
         def worker(emit: Callable[[dict[str, Any]], None], cancel_event: threading.Event) -> None:

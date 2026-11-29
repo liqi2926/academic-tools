@@ -143,7 +143,7 @@
           </span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div class="trans-bar-group">
           <button
             v-if="translating"
             type="button"
@@ -172,8 +172,7 @@
 
           <select
             v-model="exportPreset"
-            class="select"
-            style="width: auto; padding: 7px 10px; font-size: 12px;"
+            class="select toolbar-select"
             aria-label="选择导出格式"
           >
             <option value="english:word">英文译稿 Word (.docx)</option>

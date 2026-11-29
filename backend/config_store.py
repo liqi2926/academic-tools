@@ -373,7 +373,12 @@ def _sanitize_provider(
     }
 
 
-def _build_full_config(providers: list[dict[str, Any]], active_provider_id: str | None) -> dict[str, Any]:
+def _build_full_config(
+    providers: list[dict[str, Any]],
+    active_provider_id: str | None,
+    *,
+    allow_empty: bool = False,
+) -> dict[str, Any]:
     deduped: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for item in providers:
@@ -386,6 +391,20 @@ def _build_full_config(providers: list[dict[str, Any]], active_provider_id: str 
         deduped.append(clean)
 
     if not deduped:
+        if allow_empty:
+            return {
+                "providerName": "",
+                "baseUrl": "",
+                "modelId": "",
+                "apiKey": "",
+                "apiType": "openai-completions",
+                "contextWindow": DEFAULT_CONFIG["contextWindow"],
+                "maxTokens": DEFAULT_CONFIG["maxTokens"],
+                "temperature": DEFAULT_CONFIG["temperature"],
+                "activeProviderId": "",
+                "activeProviderName": "",
+                "providers": [],
+            }
         deduped = [_sanitize_provider({**DEFAULT_CONFIG, "id": DEFAULT_PROVIDER_ID, "name": "本机 Ollama"}, default_id=DEFAULT_PROVIDER_ID)]
 
     active = next((p for p in deduped if p["id"] == active_provider_id), deduped[0])
@@ -402,6 +421,12 @@ def _build_full_config(providers: list[dict[str, Any]], active_provider_id: str 
         "activeProviderName": active["name"],
         "providers": deduped,
     }
+
+
+def is_provider_configured(cfg: dict[str, Any] | None) -> bool:
+    if not isinstance(cfg, dict):
+        return False
+    return bool(str(cfg.get("baseUrl") or "").strip() and str(cfg.get("modelId") or "").strip())
 
 
 def _write_config_locked(full_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -426,8 +451,16 @@ def _read_normalized_locked() -> tuple[dict[str, Any], bool]:
     except Exception:
         return _build_full_config([], DEFAULT_PROVIDER_ID), True
 
-    raw_providers = parsed.get("providers")
-    if isinstance(raw_providers, list) and len(raw_providers) > 0:
+    if "providers" in parsed and isinstance(parsed.get("providers"), list):
+        raw_providers = parsed["providers"]
+        if len(raw_providers) == 0:
+            cfg = _build_full_config([], "", allow_empty=True)
+            needs_persist = (
+                parsed.get("activeProviderId") != ""
+                or parsed.get("baseUrl") != ""
+                or parsed.get("modelId") != ""
+            )
+            return cfg, needs_persist
         providers = [_sanitize_provider(p) for p in raw_providers if isinstance(p, dict)]
         if providers:
             active_id = str(parsed.get("activeProviderId") or "").strip() or providers[0]["id"]
@@ -439,6 +472,7 @@ def _read_normalized_locked() -> tuple[dict[str, Any], bool]:
                 or parsed.get("modelId") != cfg["modelId"]
             )
             return cfg, needs_persist
+        return _build_full_config([], "", allow_empty=True), True
 
     # Legacy single-provider config.json -> migrate automatically into providers[0]
     migrated = _sanitize_provider(parsed, fallback=DEFAULT_CONFIG, default_id=DEFAULT_PROVIDER_ID)
@@ -511,7 +545,7 @@ def create_provider(payload: dict[str, Any], activate: bool = True) -> tuple[dic
 
         created = _sanitize_provider({**payload, "id": new_id, "name": name}, fallback=DEFAULT_CONFIG, default_id=new_id)
         providers.append(created)
-        next_active = created["id"] if activate else current["activeProviderId"]
+        next_active = created["id"] if (activate or not current["activeProviderId"]) else current["activeProviderId"]
         full_cfg = _write_config_locked(_build_full_config(providers, next_active))
         saved_item = next(p for p in full_cfg["providers"] if p["id"] == created["id"])
         return saved_item, full_cfg
@@ -568,9 +602,9 @@ def delete_provider(provider_id: str) -> dict[str, Any]:
         providers = [dict(p) for p in current["providers"]]
         if not any(p["id"] == provider_id for p in providers):
             raise KeyError(f"未找到供应商配置（ID: {provider_id}）。")
-        if len(providers) <= 1:
-            raise ValueError("至少需要保留一个供应商配置，无法删除最后一个。")
         remaining = [p for p in providers if p["id"] != provider_id]
+        if not remaining:
+            return _write_config_locked(_build_full_config([], "", allow_empty=True))
         next_active = current["activeProviderId"]
         if next_active == provider_id:
             next_active = remaining[0]["id"]

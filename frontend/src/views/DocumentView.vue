@@ -74,14 +74,14 @@
             </span>
           </div>
 
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <div class="doc-toolbar-actions">
             <button type="button" class="quiet" :disabled="busy || !docData.sentences.length" @click="selectAll">
               全选句子
             </button>
             <button type="button" class="quiet" :disabled="busy || selectedIds.size === 0" @click="clearSelection">
               清空选择
             </button>
-            <select v-model="exportFormat" class="select" style="width: auto; padding: 6px 10px; font-size: 12px;">
+            <select v-model="exportFormat" class="select toolbar-select">
               <option value="word">Word (.docx)</option>
               <option value="markdown">Markdown (.md)</option>
             </select>
@@ -142,7 +142,7 @@
               <button v-if="busy" type="button" class="quiet is-danger" @click="stopSearch">停止</button>
             </div>
 
-            <div style="display: flex; align-items: center; gap: 10px; margin-left: auto;">
+            <div class="doc-sticky-actions">
               <span style="font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums;">
                 已选 {{ selectedIds.size }} 句
                 <template v-if="selectedIds.size !== pendingCount"> · {{ pendingCount }} 句待检索</template>

@@ -5,7 +5,7 @@
       <div>
         <div class="eyebrow">AGENT CONFIGURATION <span>/</span> 多供应商与技能</div>
         <h1>Pi Agent <span>配置中心</span></h1>
-        <p>支持保存多个模型供应商配置（本地 Ollama、DeepSeek、硅基流动、阿里百炼、OpenAI 等）并随时一键切换，同时管理项目专用 Skill。</p>
+        <p>支持保存多个模型供应商配置（本地 Ollama、DeepSeek、硅基流动、阿里百炼、OpenAI 等）并随时一键切换或删除，同时管理项目专用 Skill。</p>
       </div>
       <div style="display: flex; align-items: center; gap: 10px;">
         <button type="button" class="nav-link" @click="$emit('back')">← 返回调研工作台</button>
@@ -27,7 +27,7 @@
       </div>
 
       <p class="field-help" style="margin-top: 8px;">
-        左侧为已保存的全部供应商配置，点击卡片可编辑参数，点击「启用」或页面右上角下拉菜单即可立即切换当前生效的 Pi Agent 模型。
+        下方为已保存的全部供应商配置，点击卡片可编辑参数，卡片上可直接「启用」或「删除」，顶部状态栏亦可随时切换。
       </p>
 
       <div class="providers-layout">
@@ -62,21 +62,55 @@
               <span class="provider-card-host" :title="prov.baseUrl">
                 {{ formatHost(prov.baseUrl) }}
               </span>
-              <button
-                v-if="prov.id !== activeProviderId"
-                type="button"
-                class="quiet is-accent provider-activate-btn"
-                :disabled="activatingId === prov.id"
-                @click.stop="activateProvider(prov)"
-              >
-                {{ activatingId === prov.id ? '切换中…' : '启用' }}
-              </button>
+
+              <div class="provider-card-actions" @click.stop>
+                <template v-if="confirmDeleteId === prov.id">
+                  <button
+                    type="button"
+                    class="quiet is-danger provider-activate-btn"
+                    :disabled="deletingId === prov.id"
+                    @click="confirmRemoveProvider(prov)"
+                  >
+                    {{ deletingId === prov.id ? '删除中…' : '确认删除' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet provider-activate-btn"
+                    :disabled="deletingId === prov.id"
+                    @click="confirmDeleteId = ''"
+                  >
+                    取消
+                  </button>
+                </template>
+                <template v-else>
+                  <button
+                    v-if="prov.id !== activeProviderId"
+                    type="button"
+                    class="quiet is-accent provider-activate-btn"
+                    :disabled="activatingId === prov.id || Boolean(deletingId)"
+                    @click="activateProvider(prov)"
+                  >
+                    {{ activatingId === prov.id ? '切换中…' : '启用' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet is-danger provider-activate-btn"
+                    :disabled="Boolean(deletingId)"
+                    @click="requestRemoveProvider(prov)"
+                  >
+                    删除
+                  </button>
+                </template>
+              </div>
             </div>
           </div>
 
-          <p v-if="!providers.length" class="field-help">
-            尚未保存供应商配置，点击右上角「＋ 新增供应商」开始添加。
-          </p>
+          <div v-if="!providers.length" class="provider-empty-card">
+            <strong>暂无已保存的供应商</strong>
+            <p class="field-help" style="margin-top: 4px;">
+              请在右侧（手机端在下方）填写供应商信息并保存，保存后即可用于全部调研与翻译任务。
+            </p>
+          </div>
         </div>
 
         <!-- Right: Provider Editor / Creator -->
@@ -177,7 +211,7 @@
               <span>API Key</span>
               <span class="hint">选填 · 本地 Ollama 留空自动填 ollama</span>
             </label>
-            <div class="input-with-btn">
+            <div class="input-with-btn is-keep-inline">
               <input
                 id="cfg-api-key"
                 v-model="form.apiKey"
@@ -250,7 +284,7 @@
                   {{ testing ? '测试中…' : '测试连接与模型' }}
                 </button>
                 <button
-                  v-if="creating"
+                  v-if="creating && providers.length > 0"
                   type="button"
                   class="quiet"
                   :disabled="saving"
@@ -258,7 +292,7 @@
                 >
                   取消新建
                 </button>
-                <template v-else-if="selectedProvider">
+                <template v-else-if="!creating && selectedProvider">
                   <button
                     v-if="selectedProvider.id !== activeProviderId"
                     type="button"
@@ -268,12 +302,30 @@
                   >
                     {{ activatingId === selectedProvider.id ? '切换中…' : '设为当前启用' }}
                   </button>
+                  <template v-if="confirmDeleteId === selectedProvider.id">
+                    <button
+                      type="button"
+                      class="quiet is-danger"
+                      :disabled="saving || Boolean(deletingId)"
+                      @click="confirmRemoveProvider(selectedProvider)"
+                    >
+                      {{ deletingId === selectedProvider.id ? '删除中…' : '确认删除' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="quiet"
+                      :disabled="Boolean(deletingId)"
+                      @click="confirmDeleteId = ''"
+                    >
+                      取消
+                    </button>
+                  </template>
                   <button
-                    v-if="providers.length > 1"
+                    v-else
                     type="button"
                     class="quiet is-danger"
-                    :disabled="saving"
-                    @click="removeProvider(selectedProvider)"
+                    :disabled="saving || Boolean(deletingId)"
+                    @click="requestRemoveProvider(selectedProvider)"
                   >
                     删除此供应商
                   </button>
@@ -306,7 +358,7 @@
         <div class="settings-box" style="margin: 0;">
           <div class="row">
             <span>当前启用供应商</span>
-            <strong>{{ config.activeProviderName || config.providerName || '未配置' }}</strong>
+            <strong>{{ config.activeProviderName || (config.baseUrl ? config.providerName : '未配置') }}</strong>
           </div>
           <div class="row">
             <span>当前生效模型</span>
@@ -335,7 +387,7 @@
             <strong>多供应商配置与切换说明：</strong>
           </p>
           <ol class="tips-list">
-            <li>可同时保存本地 / 局域网 Ollama 与多家云端 OpenAI 兼容 API（如 DeepSeek、硅基流动、阿里百炼、OpenAI 等）。</li>
+            <li>可同时保存本地 / 局域网 Ollama 与多家云端 OpenAI 兼容 API（如 DeepSeek、硅基流动、阿里百炼、OpenAI 等），不需要的供应商可随时删除。</li>
             <li>切换供应商后会立即更新当前生效配置，对新启动的主题调研、论据检索、引言撰写与学术翻译任务立刻生效。</li>
             <li>当保存了 2 个及以上供应商时，页面右上角状态栏可直接下拉切换，无需反复进入配置页。</li>
             <li>局域网 Ollama 需在宿主机配置 <code>OLLAMA_HOST=0.0.0.0:11434</code> 并放行 TCP <code>11434</code> 端口。</li>
@@ -426,6 +478,7 @@ const creating = ref(false);
 const selectedId = ref("");
 const activateOnCreate = ref(true);
 const showApiKey = ref(false);
+const confirmDeleteId = ref("");
 
 const form = reactive({
   name: "",
@@ -442,25 +495,12 @@ const fetchingModels = ref(false);
 const testing = ref(false);
 const saving = ref(false);
 const activatingId = ref("");
+const deletingId = ref("");
 const feedback = ref({ text: "", type: "success" });
 
 const providers = computed(() => {
-  if (Array.isArray(props.config?.providers) && props.config.providers.length > 0) {
+  if (Array.isArray(props.config?.providers)) {
     return props.config.providers;
-  }
-  if (props.config?.baseUrl) {
-    return [
-      {
-        id: props.config.activeProviderId || "default-ollama",
-        name: props.config.activeProviderName || props.config.providerName || "默认供应商",
-        baseUrl: props.config.baseUrl,
-        modelId: props.config.modelId || "qwen3:8b",
-        apiKey: props.config.apiKey || "ollama",
-        contextWindow: props.config.contextWindow || 32768,
-        maxTokens: props.config.maxTokens || 4096,
-        temperature: props.config.temperature ?? 0.2,
-      },
-    ];
   }
   return [];
 });
@@ -483,6 +523,16 @@ function formatHost(url) {
   } catch {
     return url || "";
   }
+}
+
+function resetCreateForm() {
+  form.name = "";
+  form.baseUrl = "";
+  form.modelId = "";
+  form.apiKey = "";
+  form.contextWindow = 65536;
+  form.maxTokens = 8192;
+  form.temperature = 0.2;
 }
 
 function fillFormFromProvider(prov) {
@@ -513,9 +563,18 @@ function isFormDirtyAgainstSelected() {
 watch(
   () => props.config,
   () => {
-    if (creating.value) return;
     const list = providers.value;
-    if (!list.length) return;
+    if (!list.length) {
+      if (!creating.value) {
+        creating.value = true;
+        selectedId.value = "";
+        activateOnCreate.value = true;
+        resetCreateForm();
+      }
+      return;
+    }
+
+    if (creating.value) return;
 
     const currentStillExists = list.find((p) => p.id === selectedId.value);
     if (!currentStillExists) {
@@ -538,6 +597,7 @@ function setFeedback(type, text) {
 
 function selectProvider(prov) {
   creating.value = false;
+  confirmDeleteId.value = "";
   selectedId.value = prov.id;
   fillFormFromProvider(prov);
   discoveredModels.value = [];
@@ -547,21 +607,18 @@ function selectProvider(prov) {
 
 function startCreateMode() {
   creating.value = true;
+  confirmDeleteId.value = "";
   activateOnCreate.value = true;
   showApiKey.value = false;
   discoveredModels.value = [];
   setFeedback("success", "");
-  form.name = "";
-  form.baseUrl = "";
-  form.modelId = "";
-  form.apiKey = "";
-  form.contextWindow = 65536;
-  form.maxTokens = 8192;
-  form.temperature = 0.2;
+  resetCreateForm();
 }
 
 function cancelCreate() {
+  if (!providers.value.length) return;
   creating.value = false;
+  confirmDeleteId.value = "";
   discoveredModels.value = [];
   showApiKey.value = false;
   setFeedback("success", "");
@@ -653,6 +710,7 @@ async function submitForm() {
   }
 
   saving.value = true;
+  confirmDeleteId.value = "";
   setFeedback("success", "");
   const payload = {
     name,
@@ -666,9 +724,10 @@ async function submitForm() {
 
   try {
     if (creating.value) {
+      const shouldActivate = activateOnCreate.value || providers.value.length === 0;
       const data = await apiJson("api/config/providers", {
         method: "POST",
-        body: JSON.stringify({ ...payload, activate: activateOnCreate.value }),
+        body: JSON.stringify({ ...payload, activate: shouldActivate }),
       });
       creating.value = false;
       selectedId.value = data.provider.id;
@@ -676,7 +735,7 @@ async function submitForm() {
       emit("config-updated", data.config);
       setFeedback(
         "success",
-        activateOnCreate.value
+        shouldActivate
           ? `已新增供应商「${data.provider.name}」并设为当前启用（${data.provider.modelId}）。`
           : `已保存新供应商「${data.provider.name}」（${data.provider.modelId}）。`
       );
@@ -703,6 +762,7 @@ async function submitForm() {
 async function activateProvider(prov) {
   if (!prov || prov.id === activeProviderId.value) return;
   activatingId.value = prov.id;
+  confirmDeleteId.value = "";
   setFeedback("success", "");
   try {
     const data = await apiJson(`api/config/providers/${encodeURIComponent(prov.id)}/activate`, {
@@ -720,28 +780,42 @@ async function activateProvider(prov) {
   }
 }
 
-async function removeProvider(prov) {
-  if (!prov || providers.value.length <= 1) return;
-  if (!window.confirm(`确定要删除供应商「${prov.name}」(${prov.modelId}) 吗？`)) return;
+function requestRemoveProvider(prov) {
+  if (!prov) return;
+  confirmDeleteId.value = prov.id;
+}
 
-  saving.value = true;
+async function confirmRemoveProvider(prov) {
+  if (!prov) return;
+  deletingId.value = prov.id;
   setFeedback("success", "");
   try {
     const data = await apiJson(`api/config/providers/${encodeURIComponent(prov.id)}`, {
       method: "DELETE",
     });
-    const nextList = data.config?.providers || [];
-    const nextTarget =
-      nextList.find((p) => p.id === data.config?.activeProviderId) || nextList[0];
-    selectedId.value = nextTarget ? nextTarget.id : "";
-    if (nextTarget) fillFormFromProvider(nextTarget);
+    confirmDeleteId.value = "";
     discoveredModels.value = [];
-    emit("config-updated", data.config);
-    setFeedback("success", `已删除供应商「${prov.name}」。`);
+    const nextList = data.config?.providers || [];
+    if (!nextList.length) {
+      creating.value = true;
+      selectedId.value = "";
+      activateOnCreate.value = true;
+      resetCreateForm();
+      emit("config-updated", data.config);
+      setFeedback("success", `已删除供应商「${prov.name}」。当前无已保存供应商，请新增一个新的配置。`);
+    } else {
+      const nextTarget =
+        nextList.find((p) => p.id === data.config?.activeProviderId) || nextList[0];
+      creating.value = false;
+      selectedId.value = nextTarget.id;
+      fillFormFromProvider(nextTarget);
+      emit("config-updated", data.config);
+      setFeedback("success", `已删除供应商「${prov.name}」。`);
+    }
   } catch (err) {
     setFeedback("error", err.message || "删除供应商失败");
   } finally {
-    saving.value = false;
+    deletingId.value = "";
   }
 }
 </script>

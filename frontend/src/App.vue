@@ -71,7 +71,7 @@
         <div
           v-else
           class="connection is-clickable"
-          :class="{ offline: !health.ok }"
+          :class="{ offline: !isProviderReady }"
           :title="connectionTitle"
           @click="navigate('settings')"
         >
@@ -157,6 +157,7 @@ const providersList = computed(() =>
 
 const connectionLabel = computed(() => {
   if (!health.value.ok) return "服务连接检查中";
+  if (!config.value.baseUrl || !config.value.modelId) return "未配置供应商";
   if (config.value.activeProviderName) {
     return `${config.value.activeProviderName} · ${config.value.modelId}`;
   }
@@ -169,8 +170,13 @@ const connectionLabel = computed(() => {
   return `${config.value.modelId} @ ${host}`;
 });
 
+const isProviderReady = computed(
+  () => Boolean(health.value.ok && config.value.baseUrl && config.value.modelId)
+);
+
 const connectionTitle = computed(() => {
   if (!health.value.ok) return "正在检测 Flask 后端与 Pi Agent 运行状态";
+  if (!config.value.baseUrl || !config.value.modelId) return "尚未配置模型供应商，点击前往添加";
   const pname = config.value.activeProviderName || config.value.providerName || "默认";
   return `Flask 后端正常 · Pi CLI ${health.value.piVersion} · 当前供应商：${pname} (${config.value.modelId})`;
 });
