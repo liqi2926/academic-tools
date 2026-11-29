@@ -1728,6 +1728,7 @@ button.type-tag.is-active {
   max-height: 620px;
   overflow: auto;
   padding-right: 2px;
+  min-width: 0;
 }
 
 .provider-card {
@@ -1848,6 +1849,7 @@ button.type-tag.is-active {
   border: 1px solid #e4ede3;
   border-radius: 12px;
   padding: 20px 22px;
+  min-width: 0;
 }
 
 .provider-checkbox {
@@ -1886,6 +1888,8 @@ button.type-tag.is-active {
   font-size: 11px;
   color: #6b8173;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .endpoint-preview span {
@@ -1900,6 +1904,8 @@ button.type-tag.is-active {
 }
 
 .endpoint-preview code {
+  display: block;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1979,6 +1985,7 @@ button.type-tag.is-active {
   max-height: 580px;
   overflow: auto;
   padding-right: 2px;
+  min-width: 0;
 }
 
 .skill-item {
@@ -2053,6 +2060,7 @@ button.type-tag.is-active {
   border: 1px solid #e4ede3;
   border-radius: 12px;
   padding: 20px 22px;
+  min-width: 0;
 }
 
 .skill-editor-head {
@@ -2373,7 +2381,7 @@ button.type-tag.is-active {
 /* ==================== Responsive ==================== */
 @media (max-width: 1040px) {
   .research-workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .left-rail {
     position: static;
@@ -2385,10 +2393,10 @@ button.type-tag.is-active {
   .trans-options-grid,
   .trans-split-grid,
   .trans-inspector-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .trans-aligned-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .trans-seq-col {
     flex-direction: row;
@@ -2526,7 +2534,7 @@ button.type-tag.is-active {
   .stepper-row,
   .two-col-row,
   .three-col-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .input-with-btn:not(.is-keep-inline) {
     flex-direction: column;
