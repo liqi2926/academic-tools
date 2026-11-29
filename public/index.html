@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文献主题调研与时间轴可视化 · Pi Agent</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">π</div>
+          <div class="brand-text">
+            <span class="brand-title">文献调研时间轴</span>
+            <span class="brand-sub">Pi Agent · 国内外现状可视化</span>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="功能页面切换">
+          <button type="button" class="nav-tab is-active" id="tab-research" role="tab" aria-selected="true" aria-controls="page-research" data-page="research">
+            主题调研与时间轴
+          </button>
+          <button type="button" class="nav-tab" id="tab-document" role="tab" aria-selected="false" aria-controls="page-document" data-page="document">
+            论文论据检索
+          </button>
+        </nav>
+
+        <div class="topbar-right">
+          <div class="model-pill" title="当前 Pi Agent 模型">
+            <span class="status-dot"></span>
+            <span id="header-model-label">加载配置中…</span>
+          </div>
+          <button type="button" class="btn btn-sm" id="open-config-btn" aria-haspopup="dialog" aria-controls="config-dialog">Pi Agent 配置</button>
+          <button type="button" class="icon-btn" id="theme-toggle" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题">
+            ◐
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section id="page-research" class="page-section" role="tabpanel" aria-labelledby="tab-research">
+        <!-- Research Console Card -->
+        <div class="console-card">
+          <form id="research-form" class="research-form">
+            <div class="form-row-main">
+              <div class="field field-topic">
+                <label class="field-label" for="topic-input">研究主题</label>
+                <input
+                  id="topic-input"
+                  class="input"
+                  type="text"
+                  placeholder="例如：大模型文本摘要、多模态RAG、低空无人机路径规划…"
+                  required
+                >
+                <div class="topic-presets">
+                  <span class="preset-label">试试：</span>
+                  <button type="button" class="chip-btn" data-topic="大模型文本摘要">大模型文本摘要</button>
+                  <button type="button" class="chip-btn" data-topic="多模态检索增强生成 Multimodal RAG">多模态 RAG</button>
+                  <button type="button" class="chip-btn" data-topic="具身智能视觉语言动作模型 VLA">具身智能 VLA</button>
+                  <button type="button" class="chip-btn" data-topic="联邦学习隐私保护">联邦学习隐私保护</button>
+                </div>
+              </div>
+
+              <div class="field field-count">
+                <label class="field-label" for="count-input">
+                  文献数量范围
+                  <span class="field-hint">默认 10 篇</span>
+                </label>
+                <div class="count-control">
+                  <input id="count-range" type="range" min="5" max="30" value="10" step="1">
+                  <div class="count-number-wrap">
+                    <input id="count-input" class="input input-num" type="number" min="3" max="30" value="10">
+                    <span class="unit">篇</span>
+                  </div>
+                </div>
+                <div class="count-presets">
+                  <button type="button" class="chip-btn" data-count="8">8 篇</button>
+                  <button type="button" class="chip-btn is-selected" data-count="10">10 篇</button>
+                  <button type="button" class="chip-btn" data-count="15">15 篇</button>
+                  <button type="button" class="chip-btn" data-count="20">20 篇</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row-secondary">
+              <div class="inline-options">
+                <label class="inline-field">
+                  <span>起始年份</span>
+                  <select id="year-from-select" class="select">
+                    <option value="2020">2020 年起</option>
+                    <option value="2022" selected>2022 年起</option>
+                    <option value="2024">2024 年起</option>
+                    <option value="2025">2025 年起</option>
+                  </select>
+                </label>
+                <label class="inline-field">
+                  <span>国内外侧重</span>
+                  <select id="region-focus-select" class="select">
+                    <option value="both" selected>国内外均衡</option>
+                    <option value="domestic">侧重国内现状</option>
+                    <option value="international">侧重国外前沿</option>
+                  </select>
+                </label>
+                <label class="inline-field">
+                  <span>文献质量</span>
+                  <select id="quality-mode-select" class="select" title="基于 OpenAlex 核心源、顶会/CCF 识别与 FWCI 引用影响力自动重排">
+                    <option value="high" selected>高质量优先（顶会/核心+高被引）</option>
+                    <option value="strict">仅顶会与核心期刊</option>
+                    <option value="broad">广泛收录（含最新预印本）</option>
+                  </select>
+                </label>
+                <label class="inline-field history-field">
+                  <span>历史记录</span>
+                  <select id="history-select" class="select"></select>
+                </label>
+              </div>
+
+              <div class="form-actions">
+                <button type="button" id="stop-btn" class="btn btn-danger" hidden>停止调研</button>
+                <button type="submit" id="start-btn" class="btn btn-primary">
+                  启动 Pi Agent 调研
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Pi Agent Live Progress & Plan Panel -->
+        <section id="agent-panel" class="agent-panel" hidden>
+          <div class="agent-panel-header">
+            <div class="agent-status-wrap">
+              <span id="agent-spinner" class="spinner" hidden></span>
+              <strong id="agent-status-text">Pi Agent 准备中…</strong>
+            </div>
+            <button type="button" id="toggle-agent-log" class="btn btn-sm btn-ghost">收起过程</button>
+          </div>
+
+          <div class="stepper" id="agent-stepper">
+            <div class="step" data-step="planning">
+              <span class="step-idx">1</span>
+              <span>整理关键词与搜索范围</span>
+            </div>
+            <div class="step" data-step="searching">
+              <span class="step-idx">2</span>
+              <span>学术数据库检索国内外文献</span>
+            </div>
+            <div class="step" data-step="synthesizing">
+              <span class="step-idx">3</span>
+              <span>提炼结构化内容并填入时间轴</span>
+            </div>
+          </div>
+
+          <div id="agent-body" class="agent-body">
+            <!-- Planned keywords & scope -->
+            <div id="plan-card" class="plan-card" hidden>
+              <div class="plan-card-title">Pi Agent 检索规划</div>
+              <p id="plan-scope" class="plan-scope"></p>
+              <div class="plan-tags-grid">
+                <div>
+                  <span class="mini-label">中文关键词：</span>
+                  <span id="plan-kw-zh" class="inline-chips"></span>
+                </div>
+                <div>
+                  <span class="mini-label">英文关键词：</span>
+                  <span id="plan-kw-en" class="inline-chips"></span>
+                </div>
+                <div id="plan-dirs-wrap" hidden>
+                  <span class="mini-label">子方向：</span>
+                  <span id="plan-dirs" class="inline-chips"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tool execution feed -->
+            <div id="tool-feed" class="tool-feed"></div>
+
+            <!-- Streamed assistant output (collapsible) -->
+            <details id="agent-stream-details" class="stream-details">
+              <summary>查看 Pi Agent 实时输出流</summary>
+              <pre id="agent-stream-log" class="stream-log"></pre>
+            </details>
+          </div>
+        </section>
+
+        <!-- ==================== INTRODUCTION GENERATOR (IMRaD Skill) ==================== -->
+        <section id="intro-panel" class="intro-panel" hidden aria-label="IMRaD 论文引言生成">
+          <div class="intro-panel-header">
+            <div class="intro-title-group">
+              <h2>论文引言生成（IMRaD）</h2>
+              <span class="skill-badge" title="项目目录 skills/imrad-introduction-writer/SKILL.md">Skill: imrad-introduction-writer</span>
+            </div>
+            <div class="intro-header-actions">
+              <button type="button" id="view-skill-btn" class="btn btn-sm btn-ghost">查看撰写 Skill</button>
+              <button type="button" id="close-intro-btn" class="btn btn-sm btn-ghost">收起</button>
+            </div>
+          </div>
+
+          <details id="skill-preview-box" class="skill-preview-box" hidden>
+            <summary>已加载的 Skill 规范（skills/imrad-introduction-writer/SKILL.md）</summary>
+            <pre id="skill-preview-content" class="skill-preview-content"></pre>
+          </details>
+
+          <div class="intro-controls">
+            <div class="intro-options-row">
+              <label class="inline-field">
+                <span>输出语言</span>
+                <select id="intro-lang-select" class="select">
+                  <option value="zh" selected>中文学术引言</option>
+                  <option value="en">English (IMRAD)</option>
+                </select>
+              </label>
+              <label class="inline-field">
+                <span>目标体裁</span>
+                <select id="intro-venue-select" class="select">
+                  <option value="journal" selected>标准期刊 / 中文核心</option>
+                  <option value="conference">顶会论文（含贡献列表）</option>
+                  <option value="broad">综合顶刊（Nature/Science 风格）</option>
+                </select>
+              </label>
+              <label class="inline-field">
+                <span>引文格式</span>
+                <select id="intro-cite-select" class="select">
+                  <option value="numeric" selected>数字编号 [1][2]</option>
+                  <option value="author-year">作者年份 (Author, 2025)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="intro-idea-row">
+              <input
+                id="intro-idea-input"
+                class="input"
+                type="text"
+                placeholder="选填：输入你自己的研究思路/拟提出的方法，用于定制末段“本文研究”（留空则自动基于研究空白凝练）"
+              >
+              <div class="intro-btn-group">
+                <button type="button" id="intro-stop-btn" class="btn btn-danger" hidden>停止生成</button>
+                <button type="button" id="intro-generate-btn" class="btn btn-primary">按当前文献生成引言</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="intro-status-bar" class="intro-status-bar" hidden>
+            <span id="intro-spinner" class="spinner" hidden></span>
+            <span id="intro-status-text" class="text-small"></span>
+          </div>
+
+          <details id="intro-thinking-details" class="stream-details" hidden>
+            <summary>查看模型思考过程（Reasoning）</summary>
+            <pre id="intro-thinking-log" class="stream-log"></pre>
+          </details>
+
+          <div id="intro-result-wrap" class="intro-result-wrap" hidden>
+            <div class="intro-result-toolbar">
+              <span id="intro-meta-label" class="text-small text-muted"></span>
+              <div class="intro-result-actions">
+                <button type="button" id="copy-intro-btn" class="btn btn-sm">复制引言全文</button>
+                <button type="button" id="export-intro-md-btn" class="btn btn-sm">导出 Markdown</button>
+              </div>
+            </div>
+            <article id="intro-article" class="intro-article"></article>
+            <div id="intro-refs-wrap" class="intro-refs-wrap" hidden>
+              <h3>参考文献（与正文引文一一对应）</h3>
+              <ol id="intro-refs-list" class="intro-refs-list"></ol>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TIMELINE VISUALIZATION (Reference Template) ==================== -->
+        <section id="research-methods" class="timeline-card" lang="zh-CN" aria-labelledby="research-methods-title">
+          <header class="timeline-header">
+            <div class="timeline-header-left">
+              <p class="kicker text-small" id="tl-kicker">国内外研究现状</p>
+              <h1 id="research-methods-title">文献研究方法时间轴</h1>
+              <p id="tl-subtitle">每篇聚焦三件事：作者与领域、方法类型、研究方法（一句话直白说明用什么创新方法解决什么问题）。</p>
+            </div>
+            <div class="timeline-header-actions">
+              <button type="button" id="open-intro-btn" class="btn btn-sm btn-primary" title="按 IMRaD 引言撰写 Skill 将当前文献整理为论文引言">生成引言</button>
+              <button type="button" id="export-html-btn" class="btn btn-sm" title="导出与参考模板一致的单文件 HTML">导出独立 HTML</button>
+              <button type="button" id="export-md-btn" class="btn btn-sm" title="导出 Markdown 综述表格">导出 Markdown</button>
+              <button type="button" id="export-json-btn" class="btn btn-sm btn-ghost" title="导出结构化 JSON 数据">JSON</button>
+            </div>
+          </header>
+
+          <!-- Compact Search Plan summary badge on saved reports -->
+          <details class="plan-recap" id="tl-plan-recap" hidden>
+            <summary>本次调研的关键词与搜索范围规划</summary>
+            <div id="tl-plan-recap-body" class="plan-recap-body"></div>
+          </details>
+
+          <div class="tools">
+            <label>研究地区
+              <select class="select" id="methods-region">
+                <option value="">全部地区</option>
+                <option value="国内">国内</option>
+                <option value="国外">国外</option>
+              </select>
+            </label>
+            <label>方法类型
+              <select class="select" id="methods-category">
+                <option value="">全部类型</option>
+              </select>
+            </label>
+            <label class="search-filter-label">
+              <input type="search" id="methods-keyword" class="input input-filter" placeholder="筛选作者、领域或研究方法…">
+            </label>
+            <span class="count text-small" id="methods-count" aria-live="polite"></span>
+          </div>
+
+          <details class="guide" id="tl-guide">
+            <summary id="tl-guide-summary">分类口径说明</summary>
+            <div id="tl-guide-body"></div>
+          </details>
+
+          <div class="legend" id="methods-legend" role="group" aria-label="方法类型图例（点击可快速筛选）">
+            <span class="text-small legend-label">方法类型图例</span>
+          </div>
+
+          <ol class="axis" id="methods-axis" aria-label="按发表或首次公开时间排序的研究"></ol>
+          <p id="methods-empty" class="empty-msg" hidden>没有符合当前筛选条件的文献，可切换地区、方法类型或清空关键词。</p>
+
+          <footer class="timeline-footer">
+            <p id="tl-footer-synthesis"></p>
+            <p class="meta text-small" id="tl-footnote"></p>
+          </footer>
+        </section>
+      </section>
+
+      <section id="page-document" class="page-section document-page" role="tabpanel" aria-labelledby="tab-document" hidden>
+        <section class="document-workbench">
+          <header class="document-header">
+            <div>
+              <h1>论文论据检索</h1>
+              <p class="document-subtitle">导入稿件，在原文中逐句选择需要文献支持的论据。</p>
+            </div>
+          </header>
+
+          <label id="document-upload-zone" class="document-upload-zone" for="document-file-input" tabindex="0">
+            <input id="document-file-input" type="file" accept=".docx,.md,.markdown,text/markdown,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <span class="upload-title">选择 Word 或 Markdown 文档</span>
+            <span id="document-upload-meta" class="upload-meta">将文件拖到此处，或点击浏览。支持 .docx、.md，最大 10 MB。</span>
+          </label>
+          <div id="document-notice" class="feedback-box" role="status" aria-live="polite" hidden></div>
+
+          <div id="document-editor" class="document-editor" hidden>
+            <div class="document-toolbar">
+              <div class="document-source-meta">
+                <strong id="document-file-name">尚未载入文档</strong>
+                <span id="document-sentence-count" class="text-small text-muted"></span>
+              </div>
+              <div class="form-actions document-toolbar-actions">
+                <button type="button" id="document-select-all" class="btn btn-sm">全选句子</button>
+                <button type="button" id="document-clear-selection" class="btn btn-sm btn-ghost" disabled>清空选择</button>
+                <label class="export-select-wrap" for="document-export-format">
+                  <select id="document-export-format" class="select" aria-label="选择导出格式">
+                    <option value="word">Word (.docx)</option>
+                    <option value="markdown">Markdown (.md)</option>
+                  </select>
+                </label>
+                <button type="button" id="document-export" class="btn btn-ghost" disabled aria-label="导出已添加引文的文档">导出</button>
+              </div>
+            </div>
+
+            <form id="document-preferences-form" class="document-preferences">
+              <label class="document-guidance-field" for="document-guidance">
+                <span class="field-label">检索偏好</span>
+                <textarea id="document-guidance" class="input" rows="2" maxlength="1000" placeholder="例如：优先 2019 年后同行评审论文；仅关注中国中小学样本；暂不引用预印本"></textarea>
+              </label>
+            </form>
+
+            <article class="document-preview-card" aria-labelledby="document-paper-title">
+              <div class="document-paper-header">
+                <div>
+                  <h2 id="document-paper-title">文档预览</h2>
+                  <span id="document-preview-badge" class="pane-counter"></span>
+                </div>
+                <span class="document-paper-hint">点击正文中的句子选中或取消选中</span>
+              </div>
+              <div id="document-preview" class="document-content"></div>
+              <div class="document-selection-bar">
+                <div id="document-agent-status" class="document-agent-status" hidden>
+                  <span id="document-agent-spinner" class="spinner" hidden></span>
+                  <span id="document-agent-status-text" class="text-small" role="status"></span>
+                  <button type="button" id="document-stop" class="btn btn-sm btn-danger" hidden>停止</button>
+                </div>
+                <div class="document-selection-actions">
+                  <span id="document-selection-count" class="selection-count" aria-live="polite">已选 0 句</span>
+                  <button type="button" id="document-find-evidence" class="btn btn-primary" disabled>提交选中句子</button>
+                </div>
+              </div>
+            </article>
+
+            <details class="stream-details document-stream-details" id="document-stream-details" hidden>
+              <summary>Pi Agent 执行记录</summary>
+              <pre id="document-stream" class="stream-log"></pre>
+            </details>
+          </div>
+        </section>
+      </section>
+
+      <dialog id="config-dialog" class="config-dialog" aria-labelledby="config-dialog-title">
+        <div class="config-container">
+          <div class="config-card">
+            <div class="config-header">
+              <div class="config-dialog-heading">
+                <h2 id="config-dialog-title">Pi Agent 配置</h2>
+                <button type="button" class="icon-btn" id="close-config-btn" title="关闭配置" aria-label="关闭配置">×</button>
+              </div>
+              <p class="text-muted text-small">
+                配置内置 Pi Agent 使用的推理服务地址和模型名称。默认面向局域网 Ollama，也兼容任意 OpenAI 兼容接口（如 vLLM、LM Studio、DeepSeek 等）。
+              </p>
+            </div>
+
+            <div class="preset-bar">
+              <span class="preset-label">快速填充：</span>
+              <button type="button" class="chip-btn" id="preset-local-ollama">本机 Ollama (127.0.0.1:11434)</button>
+              <button type="button" class="chip-btn" id="preset-lan-ollama">局域网 Ollama 示例 (192.168.1.100:11434)</button>
+            </div>
+
+            <form id="config-form" class="config-form">
+              <div class="field">
+                <label class="field-label" for="cfg-base-url">
+                  服务地址（Ollama / OpenAI 兼容端点）
+                </label>
+                <div class="input-with-btn">
+                  <input
+                    id="cfg-base-url"
+                    class="input"
+                    type="text"
+                    placeholder="例如：http://192.168.1.100:11434/v1"
+                    required
+                  >
+                  <button type="button" id="fetch-models-btn" class="btn">拉取模型列表</button>
+                </div>
+                <p class="field-desc">直接填写 <code>http://局域网IP:11434</code> 即可，系统会自动补全 OpenAI 兼容路径 <code>/v1</code>。</p>
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="cfg-model-id">模型名称（Model ID）</label>
+                <input
+                  id="cfg-model-id"
+                  class="input"
+                  type="text"
+                  placeholder="例如：qwen3:8b 或 qwen2.5:14b"
+                  required
+                >
+                <div id="fetched-models-wrap" class="fetched-models" hidden>
+                  <span class="preset-label">已发现的可用模型（点击选择）：</span>
+                  <div id="fetched-models-list" class="model-chips"></div>
+                </div>
+                <p class="field-desc">需与 <code>ollama list</code> 中的模型名一致；推荐支持工具调用的模型（如 <code>qwen3:8b</code>、<code>qwen2.5:7b/14b</code>、<code>llama3.1:8b</code>）。</p>
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="cfg-api-key">API Key（可选）</label>
+                <input
+                  id="cfg-api-key"
+                  class="input"
+                  type="password"
+                  placeholder="局域网 Ollama 填 ollama 即可，留空自动填 ollama"
+                >
+              </div>
+
+              <details class="advanced-box">
+                <summary>高级参数（可选，保持默认即可）</summary>
+                <div class="advanced-grid">
+                  <div class="field">
+                    <label class="field-label" for="cfg-context">上下文窗口 (Context Window)</label>
+                    <input id="cfg-context" class="input" type="number" min="4096" max="262144" step="1024" value="32768">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="cfg-max-tokens">最大输出 (Max Tokens)</label>
+                    <input id="cfg-max-tokens" class="input" type="number" min="512" max="32768" step="256" value="4096">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="cfg-temp">采样温度 (Temperature)</label>
+                    <input id="cfg-temp" class="input" type="number" min="0" max="1" step="0.1" value="0.2">
+                  </div>
+                </div>
+              </details>
+
+              <div id="config-feedback" class="feedback-box" hidden></div>
+
+              <div class="config-actions">
+                <button type="button" id="test-config-btn" class="btn">测试连接与模型</button>
+                <button type="button" id="save-config-btn" class="btn btn-primary">保存配置</button>
+              </div>
+            </form>
+          </div>
+
+          <aside class="tips-card">
+            <h3>局域网 Ollama 配置提示</h3>
+            <ol class="tips-list">
+              <li>在部署 Ollama 的宿主机上设置环境变量 <code>OLLAMA_HOST=0.0.0.0:11434</code> 并重启 Ollama，使局域网其他设备可访问。</li>
+              <li>确认宿主机防火墙放行 TCP <code>11434</code> 端口。</li>
+              <li>在此页面填入 <code>http://宿主机局域网IP:11434</code>，点击「拉取模型列表」即可自动读取宿主机上已下载的模型。</li>
+              <li>点击「测试连接与模型」验证通过后保存，关闭配置即可继续使用当前页面。</li>
+            </ol>
+          </aside>
+        </div>
+      </dialog>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

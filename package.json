@@ -1,0 +1,40 @@
+{
+  "name": "literature-timeline-tool",
+  "version": "1.0.0",
+  "description": "基于 Pi Agent 的文献主题调研与国内外研究方法时间轴可视化工具",
+  "type": "module",
+  "scripts": {
+    "dev": "python -m backend.app",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "start": "python -m backend.app",
+    "start:legacy": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "pi:version": "pi --version"
+  },
+  "dependencies": {
+    "@mariozechner/pi-agent-core": "^0.73.1",
+    "@mariozechner/pi-ai": "^0.73.1",
+    "@mariozechner/pi-coding-agent": "0.73.1",
+    "cors": "^2.8.6",
+    "express": "^5.1.0",
+    "html-to-docx": "^1.8.0",
+    "jsdom": "^26.1.0",
+    "mammoth": "^1.13.0",
+    "marked": "^18.3.0",
+    "multer": "^2.5.0",
+    "sanitize-html": "^2.18.2",
+    "tsx": "^4.21.0",
+    "turndown": "^7.2.5"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/jsdom": "^30.0.0",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^22.0.0",
+    "@types/sanitize-html": "^2.16.2",
+    "@types/turndown": "^5.0.6",
+    "typescript": "^5.8.0"
+  }
+}
