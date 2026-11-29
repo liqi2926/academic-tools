@@ -11,9 +11,14 @@ function readDocumentRequest(): any {
 }
 
 export default function registerDocumentEvidenceTools(pi: ExtensionAPI) {
+  const resolvedBaseUrl = (process.env.PROJECT_LLM_BASE_URL || "http://127.0.0.1:11434/v1")
+    .trim()
+    .replace(/\/chat\/completions\/?$/i, "")
+    .replace(/\/+$/, "");
+
   pi.registerProvider("project-openai", {
     name: "Project OpenAI-compatible endpoint",
-    baseUrl: process.env.PROJECT_LLM_BASE_URL || "http://127.0.0.1:11434/v1",
+    baseUrl: resolvedBaseUrl,
     apiKey: "PROJECT_LLM_API_KEY",
     api: "openai-completions",
     models: [{

@@ -564,7 +564,7 @@ def run_introduction_generator(
 
     emit({"type": "stage", "message": "正在加载 IMRaD 引言撰写 Skill 并调用 Pi Agent…"})
     run_pi(
-        config=config,
+        config={**config, "baseUrl": normalize_base_url(config.get("baseUrl", ""))},
         skills=[skill_path],
         cancel_event=cancel_event,
         prompt="\n\n".join(

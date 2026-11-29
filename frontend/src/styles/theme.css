@@ -1868,6 +1868,73 @@ button.type-tag.is-active {
   cursor: pointer;
 }
 
+.settings-intro {
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.settings-intro h1 {
+  margin: 0;
+  font-size: clamp(22px, 2.2vw, 28px);
+}
+
+.endpoint-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #6b8173;
+  min-width: 0;
+}
+
+.endpoint-preview span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e5f3e4;
+  color: var(--accent);
+  flex: none;
+}
+
+.endpoint-preview code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.runtime-strip {
+  margin-top: 18px;
+  padding: 14px 20px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.runtime-stat {
+  min-width: 0;
+}
+
+.runtime-stat span {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.runtime-stat strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .runtime-section {
   margin-top: 22px;
   padding: 24px 28px;
@@ -2410,6 +2477,19 @@ button.type-tag.is-active {
   }
   .intro-note {
     display: none;
+  }
+  .runtime-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .settings-intro {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .settings-intro h1 {
+    font-size: 20px;
   }
   .setup-card,
   .history-card,

@@ -1,21 +1,14 @@
 <template>
   <section class="panel skills-section">
     <div class="panel-heading">
-      <div>
-        <span class="section-index">03 / PROJECT SKILLS</span>
-        <h2>项目专用 Skill 管理</h2>
-      </div>
+      <h2>项目 Skill 管理</h2>
       <div style="display: flex; gap: 8px; align-items: center;">
-        <button type="button" class="quiet" @click="$emit('refresh')">↻ 刷新列表</button>
+        <button type="button" class="quiet" @click="$emit('refresh')">↻ 刷新</button>
         <button type="button" class="quiet is-accent" @click="startCreateMode">
           ＋ 新建 Skill
         </button>
       </div>
     </div>
-
-    <p class="field-help" style="margin-top: 8px;">
-      统一管理项目目录 <code>skills/&lt;skill-name&gt;/SKILL.md</code> 中的专用技能规范。核心内置 Skill 可直接编辑调优，自定义 Skill 支持自由新增、修改与删除，并在调研时按需挂载。
-    </p>
 
     <div class="skills-layout">
       <!-- Left Skill List -->
@@ -54,7 +47,8 @@
             <div class="two-col-row" style="margin-top: 14px;">
               <div>
                 <label class="field-label" for="new-skill-name">
-                  <span>Skill 标识（目录名）<em>*</em></span>
+                  <span>Skill 标识 <em>*</em></span>
+                  <span class="hint">a-z / 0-9 / - / _</span>
                 </label>
                 <input
                   id="new-skill-name"
@@ -64,19 +58,17 @@
                   placeholder="例如：domain-review-helper"
                   required
                 />
-                <p class="field-help">2–64 位小写字母、数字、连字符(-)或下划线(_)。</p>
               </div>
               <div>
                 <label class="field-label" for="new-skill-desc">
-                  <span>Skill 简介（description）</span>
+                  <span>Skill 简介</span>
                 </label>
                 <input
                   id="new-skill-desc"
                   v-model="draft.description"
                   class="input"
-                  placeholder="简述此 Skill 的适用场景与目标"
+                  placeholder="简述适用场景"
                 />
-                <p class="field-help">保存时会自动同步写入 YAML frontmatter。</p>
               </div>
             </div>
 
@@ -123,19 +115,18 @@
 
           <form @submit.prevent="submitUpdate">
             <label class="field-label" for="edit-skill-desc" style="margin-top: 14px;">
-              <span>Skill 简介（description）</span>
-              <span class="hint">同步更新 frontmatter</span>
+              <span>Skill 简介</span>
             </label>
             <input
               id="edit-skill-desc"
               v-model="draft.description"
               class="input"
-              placeholder="简述该 Skill 的用途与触发条件"
+              placeholder="简述用途与触发条件"
             />
 
             <label class="field-label" for="edit-skill-content">
-              <span>SKILL.md 正文内容</span>
-              <span class="hint">{{ isDirty ? '有未保存的修改' : '已与本地文件同步' }}</span>
+              <span>SKILL.md 正文</span>
+              <span class="hint">{{ isDirty ? '未保存' : '已同步' }}</span>
             </label>
             <textarea
               id="edit-skill-content"
@@ -173,7 +164,7 @@
                   删除此 Skill
                 </button>
                 <span v-else class="field-help" style="margin: 0; align-self: center;">
-                  核心内置 Skill 受保护不可删除，可直接编辑保存
+                  内置核心不可删除
                 </span>
               </div>
 

@@ -21,6 +21,7 @@ from flask_cors import CORS
 
 from .config_store import (
     activate_provider,
+    build_chat_completions_url,
     create_provider,
     delete_provider,
     delete_report_from_history,
@@ -331,7 +332,7 @@ def create_app() -> Flask:
             except Exception as exc:
                 errors.append(f"/models: {exc}")
 
-        looks_like_ollama = ":11434" in raw_base or api_key.lower() == "ollama"
+        looks_like_ollama = any(token in raw_base.lower() for token in (":11434", "127.0.0.1", "localhost"))
         if looks_like_ollama:
             try_ollama_tags()
             if not models:
@@ -354,6 +355,51 @@ def create_app() -> Flask:
             502,
         )
 
+    def _extract_chat_reply(resp: requests.Response) -> str:
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        raw_text = (resp.text or "").strip()
+
+        # Handle gateways that return SSE even when stream=False
+        if "text/event-stream" in content_type or raw_text.startswith("data:"):
+            chunks: list[str] = []
+            reasoning_chunks: list[str] = []
+            for line in raw_text.splitlines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                payload_str = line[5:].strip()
+                if not payload_str or payload_str == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(payload_str)
+                except Exception:
+                    continue
+                choice = (ev.get("choices") or [{}])[0] or {}
+                delta = choice.get("delta") or choice.get("message") or {}
+                if isinstance(delta.get("content"), str) and delta["content"]:
+                    chunks.append(delta["content"])
+                elif isinstance(delta.get("reasoning_content"), str) and delta["reasoning_content"]:
+                    reasoning_chunks.append(delta["reasoning_content"])
+            combined = "".join(chunks).strip() or "".join(reasoning_chunks).strip()
+            return combined or "(流式响应成功)"
+
+        data = resp.json()
+        choice = (data.get("choices") or [{}])[0] or {}
+        message = choice.get("message") or {}
+        content = message.get("content")
+        if isinstance(content, list):
+            text_parts = [
+                str(part.get("text") or "")
+                for part in content
+                if isinstance(part, dict) and part.get("text")
+            ]
+            content = "".join(text_parts)
+        reply = str(content or "").strip()
+        if not reply:
+            reasoning = message.get("reasoning_content") or message.get("reasoning") or choice.get("text") or ""
+            reply = str(reasoning).strip()[:120]
+        return reply or "(空响应)"
+
     @bp.post("/api/config/test")
     def api_test_config():
         body = request.get_json(silent=True) or {}
@@ -363,22 +409,26 @@ def create_app() -> Flask:
         if not raw_base or not model_id:
             return jsonify({"ok": False, "error": "请先填写完整的接口地址与模型名称。"}), 400
         v1_url = normalize_base_url(raw_base)
+        chat_url = build_chat_completions_url(raw_base)
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {cfg.get('apiKey') or 'ollama'}",
+        }
+        payload: dict[str, Any] = {
+            "model": model_id,
+            "messages": [{"role": "user", "content": "Reply with OK only."}],
+            "max_tokens": 64,
+            "stream": False,
+        }
         started_at = time.time()
         try:
-            resp = requests.post(
-                f"{v1_url}/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {cfg.get('apiKey') or 'ollama'}",
-                },
-                json={
-                    "model": model_id,
-                    "messages": [{"role": "user", "content": "Reply with OK only."}],
-                    "max_tokens": 16,
-                    "temperature": 0,
-                },
-                timeout=15,
-            )
+            resp = requests.post(chat_url, headers=headers, json=payload, timeout=(10, 25))
+            # Auto-retry with max_completion_tokens for newer OpenAI reasoning endpoints
+            if resp.status_code == 400 and "max_completion_tokens" in (resp.text or ""):
+                retry_payload = {k: v for k, v in payload.items() if k != "max_tokens"}
+                retry_payload["max_completion_tokens"] = 64
+                resp = requests.post(chat_url, headers=headers, json=retry_payload, timeout=(10, 25))
+
             latency_ms = int((time.time() - started_at) * 1000)
             if not resp.ok:
                 return (
@@ -386,21 +436,21 @@ def create_app() -> Flask:
                         {
                             "ok": False,
                             "latencyMs": latency_ms,
+                            "normalizedBaseUrl": v1_url,
+                            "chatCompletionsUrl": chat_url,
                             "error": f"服务返回 HTTP {resp.status_code}：{resp.text[:260] or resp.reason}",
                         }
                     ),
                     502,
                 )
-            data = resp.json()
-            reply = (
-                ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            ).strip() or "(空响应)"
+            reply = _extract_chat_reply(resp)
             return jsonify(
                 {
                     "ok": True,
                     "latencyMs": latency_ms,
                     "reply": reply,
                     "normalizedBaseUrl": v1_url,
+                    "chatCompletionsUrl": chat_url,
                     "modelId": model_id,
                 }
             )
@@ -410,6 +460,8 @@ def create_app() -> Flask:
                     {
                         "ok": False,
                         "latencyMs": int((time.time() - started_at) * 1000),
+                        "normalizedBaseUrl": v1_url,
+                        "chatCompletionsUrl": chat_url,
                         "error": f"连接失败：{exc}",
                     }
                 ),

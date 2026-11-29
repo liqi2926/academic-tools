@@ -245,20 +245,55 @@ def ensure_data_dir() -> None:
 
 
 def normalize_base_url(raw_url: str) -> str:
+    """Normalize any OpenAI-compatible or full Chat Completions URL to its API base URL.
+
+    Examples:
+    - https://api.deepseek.com -> https://api.deepseek.com/v1
+    - https://api.deepseek.com/v1/chat/completions -> https://api.deepseek.com/v1
+    - https://example.com/custom/chat/completions -> https://example.com/custom
+    - https://open.bigmodel.cn/api/paas/v4 -> https://open.bigmodel.cn/api/paas/v4
+    - https://maas-api.ai-yuanjing.com/openapi/compatible-mode -> .../compatible-mode/v1
+    """
     trimmed = str(raw_url or "").strip().rstrip("/")
     if not trimmed:
-        return DEFAULT_CONFIG["baseUrl"]
+        return ""
+
+    # Full Chat Completions endpoint pasted directly: strip /chat/completions and keep exact prefix
+    if re.search(r"/chat/completions$", trimmed, re.IGNORECASE):
+        return re.sub(r"/chat/completions$", "", trimmed, flags=re.IGNORECASE).rstrip("/")
+
+    # Full /models endpoint pasted directly: strip /models and keep exact prefix
+    if re.search(r"/models$", trimmed, re.IGNORECASE):
+        return re.sub(r"/models$", "", trimmed, flags=re.IGNORECASE).rstrip("/")
+
+    # Already ends with versioned or explicit OpenAI path (/v1, /v3, /v4, /v1beta, /openai)
     if re.search(r"/v\d+(?:alpha|beta)?$", trimmed, re.IGNORECASE):
         return trimmed
     if re.search(r"/openai$", trimmed, re.IGNORECASE):
         return trimmed
-    if re.search(r"/api/?$", trimmed, re.IGNORECASE):
-        return re.sub(r"/api/?$", "/v1", trimmed, flags=re.IGNORECASE)
-    return f"{trimmed}/v1"
+
+    # Ollama/legacy /api suffix -> /v1
+    if re.search(r"/api$", trimmed, re.IGNORECASE):
+        return re.sub(r"/api$", "/v1", trimmed, flags=re.IGNORECASE)
+
+    # Compatible-mode root (e.g. DashScope / Yuanjing MaaS) -> append /v1
+    if re.search(r"/compatible-mode$", trimmed, re.IGNORECASE):
+        return f"{trimmed}/v1"
+
+    # Bare origin (no path) -> append /v1; custom non-empty prefix -> append /v1 only if bare host
+    parsed = urlparse(trimmed)
+    if not parsed.path or parsed.path == "/":
+        return f"{trimmed}/v1"
+    return trimmed
+
+
+def build_chat_completions_url(raw_url: str) -> str:
+    base = normalize_base_url(raw_url)
+    return f"{base}/chat/completions" if base else ""
 
 
 def get_ollama_root_url(base_url: str) -> str:
-    trimmed = str(base_url or "").strip().rstrip("/")
+    trimmed = normalize_base_url(base_url)
     trimmed = re.sub(r"/v1$", "", trimmed, flags=re.IGNORECASE)
     trimmed = re.sub(r"/api$", "", trimmed, flags=re.IGNORECASE)
     return trimmed
@@ -317,7 +352,7 @@ def _sanitize_provider(
     raw_dict = raw if isinstance(raw, dict) else {}
 
     raw_base = raw_dict.get("baseUrl") if raw_dict.get("baseUrl") is not None else fb.get("baseUrl", DEFAULT_CONFIG["baseUrl"])
-    base_url = normalize_base_url(str(raw_base or ""))
+    base_url = normalize_base_url(str(raw_base or "")) or DEFAULT_CONFIG["baseUrl"]
 
     model_id = str(
         raw_dict.get("modelId") if raw_dict.get("modelId") is not None else fb.get("modelId", DEFAULT_CONFIG["modelId"])

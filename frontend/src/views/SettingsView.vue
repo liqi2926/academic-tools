@@ -1,34 +1,19 @@
 <template>
   <div>
-    <!-- Settings Hero Header -->
-    <section class="intro">
-      <div>
-        <div class="eyebrow">AGENT CONFIGURATION <span>/</span> 多供应商与技能</div>
-        <h1>Pi Agent <span>配置中心</span></h1>
-        <p>支持保存多个模型供应商配置（本地 Ollama、DeepSeek、硅基流动、阿里百炼、OpenAI 等）并随时一键切换或删除，同时管理项目专用 Skill。</p>
-      </div>
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <button type="button" class="nav-link" @click="$emit('back')">← 返回调研工作台</button>
-      </div>
+    <!-- Compact Settings Header -->
+    <section class="intro settings-intro">
+      <h1>Pi Agent <span>配置中心</span></h1>
+      <button type="button" class="nav-link" @click="$emit('back')">← 返回工作台</button>
     </section>
 
     <!-- 01 / Multi-Provider Management -->
     <section class="panel providers-section">
       <div class="panel-heading">
-        <div>
-          <span class="section-index">01 / PROVIDERS &amp; MODELS</span>
-          <h2>模型供应商配置管理</h2>
-        </div>
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <button type="button" class="quiet is-accent" @click="startCreateMode">
-            ＋ 新增供应商
-          </button>
-        </div>
+        <h2>模型供应商</h2>
+        <button type="button" class="quiet is-accent" @click="startCreateMode">
+          ＋ 新增供应商
+        </button>
       </div>
-
-      <p class="field-help" style="margin-top: 8px;">
-        下方为已保存的全部供应商配置，点击卡片可编辑参数，卡片上可直接「启用」或「删除」，顶部状态栏亦可随时切换。
-      </p>
 
       <div class="providers-layout">
         <!-- Left: Saved Provider Profiles -->
@@ -107,9 +92,6 @@
 
           <div v-if="!providers.length" class="provider-empty-card">
             <strong>暂无已保存的供应商</strong>
-            <p class="field-help" style="margin-top: 4px;">
-              请在右侧（手机端在下方）填写供应商信息并保存，保存后即可用于全部调研与翻译任务。
-            </p>
           </div>
         </div>
 
@@ -117,22 +99,20 @@
         <div class="provider-editor-box">
           <div class="skill-editor-head">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <h3>{{ creating ? '新增模型供应商' : `编辑供应商：${selectedProvider?.name || ''}` }}</h3>
+              <h3>{{ creating ? '新增供应商' : `编辑：${selectedProvider?.name || ''}` }}</h3>
               <span
                 v-if="!creating && selectedProvider && selectedProvider.id === activeProviderId"
                 class="provider-badge-active"
               >
                 当前启用
               </span>
-              <span v-else-if="creating" class="skill-badge-custom">新建配置</span>
+              <span v-else-if="creating" class="skill-badge-custom">新建</span>
             </div>
-            <span v-if="!creating && selectedProvider" class="skill-path-chip">
-              ID: {{ selectedProvider.id }}
-            </span>
+            <span class="skill-path-chip">Chat Completions</span>
           </div>
 
-          <div class="chip-row" style="margin-top: 14px;">
-            <span style="font-size: 11.5px; color: var(--ink-soft); align-self: center;">快速填充模板：</span>
+          <div class="chip-row" style="margin-top: 12px;">
+            <span style="font-size: 11.5px; color: var(--ink-soft); align-self: center;">模板：</span>
             <button
               v-for="preset in PROVIDER_PRESETS"
               :key="preset.label"
@@ -144,10 +124,9 @@
             </button>
           </div>
 
-          <form style="margin-top: 16px;" @submit.prevent="submitForm">
+          <form style="margin-top: 14px;" @submit.prevent="submitForm">
             <label class="field-label" for="cfg-provider-name">
               <span>供应商名称 <em>*</em></span>
-              <span class="hint">便于区分不同平台或机器</span>
             </label>
             <input
               id="cfg-provider-name"
@@ -156,12 +135,11 @@
               type="text"
               required
               maxlength="60"
-              placeholder="例如：DeepSeek 官方、实验室 Ollama、阿里百炼"
+              placeholder="例如：DeepSeek、元景 MaaS、本地 Ollama"
             />
 
             <label class="field-label" for="cfg-base-url">
-              <span>OpenAI 兼容接口地址 <em>*</em></span>
-              <span class="hint">支持自动补全 /v1，保留 /v3、/v4 等版本路径</span>
+              <span>接口地址（Chat Completions） <em>*</em></span>
             </label>
             <div class="input-with-btn">
               <input
@@ -170,17 +148,19 @@
                 class="input"
                 type="text"
                 required
-                placeholder="例如：https://api.deepseek.com/v1 或 http://192.168.1.100:11434"
+                placeholder="https://api.deepseek.com/v1 或完整 .../chat/completions"
               />
               <button type="button" class="quiet" :disabled="fetchingModels" @click="fetchModels">
-                {{ fetchingModels ? '拉取中…' : '拉取模型列表' }}
+                {{ fetchingModels ? '拉取中…' : '拉取模型' }}
               </button>
             </div>
-            <p class="field-help">支持 Ollama、vLLM、LM Studio、DeepSeek、硅基流动、阿里百炼、智谱、OpenRouter、OpenAI 等端点。</p>
+            <div v-if="resolvedChatEndpoint" class="endpoint-preview" :title="resolvedChatEndpoint">
+              <span>POST</span>
+              <code>{{ resolvedChatEndpoint }}</code>
+            </div>
 
             <label class="field-label" for="cfg-model-id">
-              <span>模型名称（Model ID）<em>*</em></span>
-              <span class="hint">推荐支持工具调用（Function Calling）的模型</span>
+              <span>模型名称（Model ID） <em>*</em></span>
             </label>
             <input
               id="cfg-model-id"
@@ -192,7 +172,6 @@
             />
 
             <div v-if="discoveredModels.length" style="margin-top: 8px;">
-              <span style="font-size: 11px; color: var(--ink-soft);">已发现可用模型（点击选用）：</span>
               <div class="chip-row">
                 <button
                   v-for="m in discoveredModels"
@@ -209,7 +188,7 @@
 
             <label class="field-label" for="cfg-api-key">
               <span>API Key</span>
-              <span class="hint">选填 · 本地 Ollama 留空自动填 ollama</span>
+              <span class="hint">选填</span>
             </label>
             <div class="input-with-btn is-keep-inline">
               <input
@@ -218,7 +197,7 @@
                 class="input"
                 :type="showApiKey ? 'text' : 'password'"
                 autocomplete="off"
-                placeholder="云端供应商填 sk-...，局域网 Ollama 留空即可"
+                placeholder="云端填 sk-...，本地 Ollama 留空即可"
               />
               <button type="button" class="quiet" @click="showApiKey = !showApiKey">
                 {{ showApiKey ? '隐藏' : '显示' }}
@@ -266,7 +245,7 @@
 
             <label v-if="creating" class="provider-checkbox">
               <input v-model="activateOnCreate" type="checkbox" />
-              <span>保存后立即设为当前启用的供应商</span>
+              <span>保存后立即启用</span>
             </label>
 
             <div
@@ -281,7 +260,7 @@
             <div class="config-btn-row">
               <div class="config-btn-group">
                 <button type="button" class="quiet" :disabled="testing || saving" @click="testConfig">
-                  {{ testing ? '测试中…' : '测试连接与模型' }}
+                  {{ testing ? '测试中…' : '测试连接' }}
                 </button>
                 <button
                   v-if="creating && providers.length > 0"
@@ -290,7 +269,7 @@
                   :disabled="saving"
                   @click="cancelCreate"
                 >
-                  取消新建
+                  取消
                 </button>
                 <template v-else-if="!creating && selectedProvider">
                   <button
@@ -300,7 +279,7 @@
                     :disabled="saving || activatingId === selectedProvider.id"
                     @click="activateProvider(selectedProvider)"
                   >
-                    {{ activatingId === selectedProvider.id ? '切换中…' : '设为当前启用' }}
+                    {{ activatingId === selectedProvider.id ? '切换中…' : '设为启用' }}
                   </button>
                   <template v-if="confirmDeleteId === selectedProvider.id">
                     <button
@@ -334,7 +313,7 @@
 
               <button type="submit" class="primary is-inline" :disabled="saving">
                 <span>
-                  {{ saving ? '保存中…' : (creating ? '保存新供应商' : '保存供应商修改') }}
+                  {{ saving ? '保存中…' : (creating ? '保存新供应商' : '保存修改') }}
                 </span>
                 <span>↗</span>
               </button>
@@ -344,59 +323,27 @@
       </div>
     </section>
 
-    <!-- 02 / Runtime & Tips -->
-    <section class="panel runtime-section">
-      <div class="panel-heading">
-        <div>
-          <span class="section-index">02 / RUNTIME &amp; TOOLS</span>
-          <h2>运行环境与说明</h2>
-        </div>
-        <span class="icon-box">⚙</span>
+    <!-- Compact Runtime Status Strip -->
+    <section class="panel runtime-strip">
+      <div class="runtime-stat">
+        <span>当前供应商</span>
+        <strong>{{ config.activeProviderName || (config.baseUrl ? config.providerName : '未配置') }}</strong>
       </div>
-
-      <div class="runtime-grid">
-        <div class="settings-box" style="margin: 0;">
-          <div class="row">
-            <span>当前启用供应商</span>
-            <strong>{{ config.activeProviderName || (config.baseUrl ? config.providerName : '未配置') }}</strong>
-          </div>
-          <div class="row">
-            <span>当前生效模型</span>
-            <strong>{{ config.modelId || '未配置' }}</strong>
-          </div>
-          <div class="row">
-            <span>已保存供应商数</span>
-            <strong>{{ providers.length }} 个</strong>
-          </div>
-          <div class="row">
-            <span>Pi Agent CLI</span>
-            <strong>{{ health.piInstalled ? `已安装 v${health.piVersion}` : '未检测到' }}</strong>
-          </div>
-          <div class="row">
-            <span>项目 Skills</span>
-            <strong>{{ skills.length }} 个（含 {{ customSkillCount }} 个自定义）</strong>
-          </div>
-          <div class="row">
-            <span>持久化配置文件</span>
-            <strong>data/config.json</strong>
-          </div>
-        </div>
-
-        <div>
-          <p class="field-help" style="margin-top: 0;">
-            <strong>多供应商配置与切换说明：</strong>
-          </p>
-          <ol class="tips-list">
-            <li>可同时保存本地 / 局域网 Ollama 与多家云端 OpenAI 兼容 API（如 DeepSeek、硅基流动、阿里百炼、OpenAI 等），不需要的供应商可随时删除。</li>
-            <li>切换供应商后会立即更新当前生效配置，对新启动的主题调研、论据检索、引言撰写与学术翻译任务立刻生效。</li>
-            <li>当保存了 2 个及以上供应商时，页面右上角状态栏可直接下拉切换，无需反复进入配置页。</li>
-            <li>局域网 Ollama 需在宿主机配置 <code>OLLAMA_HOST=0.0.0.0:11434</code> 并放行 TCP <code>11434</code> 端口。</li>
-          </ol>
-        </div>
+      <div class="runtime-stat">
+        <span>当前模型</span>
+        <strong>{{ config.modelId || '未配置' }}</strong>
+      </div>
+      <div class="runtime-stat">
+        <span>Pi CLI</span>
+        <strong>{{ health.piInstalled ? `v${health.piVersion}` : '未检测到' }}</strong>
+      </div>
+      <div class="runtime-stat">
+        <span>项目 Skills</span>
+        <strong>{{ skills.length }} 个</strong>
       </div>
     </section>
 
-    <!-- 03 / Project-Specific Skill Management -->
+    <!-- Project-Specific Skill Management -->
     <SkillManagerPanel
       :skills="skills"
       @refresh="$emit('skills-updated')"
@@ -513,9 +460,39 @@ const selectedProvider = computed(
   () => providers.value.find((p) => p.id === selectedId.value) || null
 );
 
-const customSkillCount = computed(
-  () => (props.skills || []).filter((s) => !s.isCore).length
-);
+function normalizeBaseUrlClient(raw) {
+  const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (/\/chat\/completions$/i.test(trimmed)) {
+    return trimmed.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
+  }
+  if (/\/models$/i.test(trimmed)) {
+    return trimmed.replace(/\/models$/i, "").replace(/\/+$/, "");
+  }
+  if (/\/v\d+(?:alpha|beta)?$/i.test(trimmed) || /\/openai$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/\/api$/i.test(trimmed)) {
+    return trimmed.replace(/\/api$/i, "/v1");
+  }
+  if (/\/compatible-mode$/i.test(trimmed)) {
+    return `${trimmed}/v1`;
+  }
+  try {
+    const u = new URL(trimmed);
+    if (!u.pathname || u.pathname === "/") {
+      return `${trimmed}/v1`;
+    }
+  } catch {
+    return trimmed;
+  }
+  return trimmed;
+}
+
+const resolvedChatEndpoint = computed(() => {
+  const base = normalizeBaseUrlClient(form.baseUrl);
+  return base ? `${base}/chat/completions` : "";
+});
 
 function formatHost(url) {
   try {
@@ -651,7 +628,7 @@ function applyPreset(preset) {
 async function fetchModels() {
   const baseUrl = form.baseUrl.trim();
   if (!baseUrl) {
-    setFeedback("error", "请先输入服务地址，例如 https://api.deepseek.com/v1 或 http://192.168.1.100:11434");
+    setFeedback("error", "请先输入接口地址。");
     return;
   }
   fetchingModels.value = true;
@@ -663,7 +640,7 @@ async function fetchModels() {
     });
     if (data.normalizedBaseUrl) form.baseUrl = data.normalizedBaseUrl;
     discoveredModels.value = data.models || [];
-    setFeedback("success", `成功连接服务并发现 ${discoveredModels.value.length} 个可用模型，点击上方标签即可选用。`);
+    setFeedback("success", `发现 ${discoveredModels.value.length} 个可用模型，点击标签选用。`);
   } catch (err) {
     discoveredModels.value = [];
     setFeedback("error", err.message || "拉取模型列表失败");
@@ -674,7 +651,7 @@ async function fetchModels() {
 
 async function testConfig() {
   if (!form.baseUrl.trim() || !form.modelId.trim()) {
-    setFeedback("error", "请先填写接口地址和模型名称后再测试连接。");
+    setFeedback("error", "请先填写接口地址和模型名称。");
     return;
   }
   testing.value = true;
@@ -691,7 +668,7 @@ async function testConfig() {
     if (data.normalizedBaseUrl) form.baseUrl = data.normalizedBaseUrl;
     setFeedback(
       "success",
-      `连接成功！模型「${data.modelId}」响应正常（耗时 ${data.latencyMs} ms，回复：${data.reply}）。`
+      `连接成功 · ${data.modelId}（${data.latencyMs} ms，回复：${data.reply}）`
     );
   } catch (err) {
     setFeedback("error", err.message || "连接测试失败");
@@ -717,6 +694,7 @@ async function submitForm() {
     baseUrl,
     modelId,
     apiKey: form.apiKey.trim() || "ollama",
+    apiType: "openai-completions",
     contextWindow: Number(form.contextWindow) || 32768,
     maxTokens: Number(form.maxTokens) || 4096,
     temperature: Number(form.temperature),
@@ -736,8 +714,8 @@ async function submitForm() {
       setFeedback(
         "success",
         shouldActivate
-          ? `已新增供应商「${data.provider.name}」并设为当前启用（${data.provider.modelId}）。`
-          : `已保存新供应商「${data.provider.name}」（${data.provider.modelId}）。`
+          ? `已保存并启用「${data.provider.name}」（${data.provider.modelId}）。`
+          : `已保存「${data.provider.name}」（${data.provider.modelId}）。`
       );
     } else if (selectedProvider.value) {
       const targetId = selectedProvider.value.id;
@@ -747,10 +725,7 @@ async function submitForm() {
       });
       fillFormFromProvider(data.provider);
       emit("config-updated", data.config);
-      setFeedback(
-        "success",
-        `已更新供应商「${data.provider.name}」（${data.provider.modelId}）。`
-      );
+      setFeedback("success", `已更新「${data.provider.name}」（${data.provider.modelId}）。`);
     }
   } catch (err) {
     setFeedback("error", err.message || "保存供应商配置失败");
@@ -769,10 +744,7 @@ async function activateProvider(prov) {
       method: "POST",
     });
     emit("config-updated", data.config);
-    setFeedback(
-      "success",
-      `已切换至供应商「${data.provider.name}」(${data.provider.modelId})，新任务将立即使用该配置。`
-    );
+    setFeedback("success", `已切换至「${data.provider.name}」(${data.provider.modelId})。`);
   } catch (err) {
     setFeedback("error", err.message || "切换供应商失败");
   } finally {
@@ -802,7 +774,7 @@ async function confirmRemoveProvider(prov) {
       activateOnCreate.value = true;
       resetCreateForm();
       emit("config-updated", data.config);
-      setFeedback("success", `已删除供应商「${prov.name}」。当前无已保存供应商，请新增一个新的配置。`);
+      setFeedback("success", `已删除「${prov.name}」，请新增新的供应商配置。`);
     } else {
       const nextTarget =
         nextList.find((p) => p.id === data.config?.activeProviderId) || nextList[0];
@@ -810,7 +782,7 @@ async function confirmRemoveProvider(prov) {
       selectedId.value = nextTarget.id;
       fillFormFromProvider(nextTarget);
       emit("config-updated", data.config);
-      setFeedback("success", `已删除供应商「${prov.name}」。`);
+      setFeedback("success", `已删除「${prov.name}」。`);
     }
   } catch (err) {
     setFeedback("error", err.message || "删除供应商失败");
